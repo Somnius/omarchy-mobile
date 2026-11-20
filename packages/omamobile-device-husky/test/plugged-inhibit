@@ -47,7 +47,7 @@ chmod +x "$tmp/bin/udevadm" "$tmp/bin/systemd-inhibit"
 mkfifo "$tmp/ctl" "$tmp/gate"
 exec 6<>"$tmp/ctl"
 
-start() { PATH=$tmp/bin:$PATH sh "$script" 2>"$tmp/err" & spid=$!; echo $spid > "$tmp/pid.script"; }
+start() { PATH=$tmp/bin:$PATH "$script" 2>"$tmp/err" & spid=$!; echo $spid > "$tmp/pid.script"; }
 event() { echo 'UDEV  [1.0] change   /devices/platform/max77759-charger/power_supply/max77759-charger (power_supply)' > "$tmp/ctl"; }
 waitfor() { local i; for i in $(seq 60); do eval "$1" && return 0; read -r -t 0.1 <> <(:) || :; done; return 1; }
 count() { grep -c "^$1" "$tmp/log" 2>/dev/null || :; }
@@ -97,8 +97,11 @@ waitfor '[[ -e $tmp/active ]]' || fail "restart grabs"
 
 # 3. stop: TERM releases the lock, stops the monitor and removes the scratch dir
 mpid=$(cat "$tmp/pid.udevadm")
+settle; settle; settle; settle # the re-reads after the last event are done: no timer is left
+t0=$EPOCHREALTIME
 kill "$spid"
 waitfor '! kill -0 $spid 2>/dev/null' || fail "TERM stops the blocker"
+(( ${EPOCHREALTIME/./} - ${t0/./} < 1000000 )) || fail "a TERM while blocked with no timeout is not prompt"
 wait "$spid" 2>/dev/null || :
 [[ ! -e $tmp/active ]] || fail "TERM releases the lock"
 waitfor '! kill -0 $mpid 2>/dev/null' || fail "TERM stops the monitor"

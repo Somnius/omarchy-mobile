@@ -36,6 +36,9 @@
 # wakes the phone). If systemd-inhibit dies later (logind restart) it is
 # taken again at the next reading, not before. If the monitor itself dies
 # this releases the lock and exits 1 (the unit restarts it).
+# POSIX mode: a trapped signal makes `read` return instead of restarting it,
+# so a TERM while blocked with no timeout is seen at once (checked by chk).
+set -o posix
 C=${OMAMOBILE_CHARGER_ONLINE:-/sys/class/power_supply/max77759-charger/online}
 read -r D1 D2 <<<"${OMAMOBILE_PLUG_DELAYS:-1 2}" # after an event: +D1, then +D2 more
 BACKSTOP=${OMAMOBILE_BACKSTOP:-30}
