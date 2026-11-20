@@ -1,0 +1,115 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# omamobile-plugged-inhibit against a fake sysfs file, a fake udevadm that
+# prints its header and then the event lines the test feeds it, and a fake
+# systemd-inhibit that logs grab/release. No hardware, no logind. The script
+# must not poll: no sleep loop, and every state change comes from an event.
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+script=$PWD/bin/omamobile-plugged-inhibit
+fail() { printf 'not ok - plugged-inhibit: %s\n' "$1" >&2; exit 1; }
+tmp=$(mktemp -d); trap 'kill $(cat "$tmp"/pid.* 2>/dev/null) 2>/dev/null || :; rm -rf "$tmp"' EXIT
+mkdir -p "$tmp/bin"
+export T=$tmp TMPDIR=$tmp/tmp OMAMOBILE_CHARGER_ONLINE=$tmp/online
+mkdir -p "$TMPDIR"
+
+# no polling: no sleep command and no endless loop in the script
+! grep -v '^ *#' "$script" | grep -Eq '(^|[;&|( ])sleep [0-9]|while (:|true)' \
+  || fail "the script has a sleep or an endless loop"
+
+# fake udevadm: the arguments must be the monitor's; HEADER_DELAY holds the
+# header back (the plug that happens before the socket is listening); then it
+# repeats each line written to $T/ctl, and reads nothing else.
+cat > "$tmp/bin/udevadm" <<'FAKE'
+#!/bin/bash
+echo $$ > "$T/pid.udevadm"
+[[ $* == "monitor --udev --subsystem-match=power_supply" ]] || { echo "bad args: $*" >&2; exit 2; }
+[[ -z ${HEADER_DELAY:-} ]] || { read -r -t "$HEADER_DELAY" <> <(:) || :; [[ -z ${DURING_DELAY:-} ]] || echo "$DURING_DELAY" > "$OMAMOBILE_CHARGER_ONLINE"; }
+echo "monitor will print the received events for:"
+echo "UDEV - the event which udev sends out after rule processing"
+echo
+exec 5<>"$T/ctl"
+while IFS= read -r l <&5; do printf '%s\n' "$l"; done
+FAKE
+cat > "$tmp/bin/systemd-inhibit" <<'FAKE'
+#!/bin/sh
+echo "grab $*" >> "$T/log"; : > "$T/active"
+while [ "${1#--}" != "$1" ]; do shift; done
+"$@"
+rm -f "$T/active"; echo release >> "$T/log"
+FAKE
+chmod +x "$tmp/bin/udevadm" "$tmp/bin/systemd-inhibit"
+mkfifo "$tmp/ctl"
+exec 6<>"$tmp/ctl"
+
+start() { PATH=$tmp/bin:$PATH sh "$script" 2>"$tmp/err" & spid=$!; echo $spid > "$tmp/pid.script"; }
+event() { echo 'UDEV  [1.0] change   /devices/platform/max77759-charger/power_supply/max77759-charger (power_supply)' > "$tmp/ctl"; }
+waitfor() { local i; for i in $(seq 60); do eval "$1" && return 0; read -r -t 0.1 <> <(:) || :; done; return 1; }
+count() { grep -c "^$1" "$tmp/log" 2>/dev/null || :; }
+settle() { read -r -t 0.5 <> <(:) || :; }
+
+# 1. missing node: blocks from the first reading, once; a plug or a repeated
+# event takes nothing more; 0 releases; the node going away blocks again
+rm -f "$tmp/online" "$tmp/log"
+start
+waitfor '[[ -e $tmp/active ]]' || fail "a missing node blocks sleep"
+grep -q -- '--what=sleep --mode=block --who=omamobile-charger' "$tmp/log" || fail "the lock is a sleep block"
+[[ $(count grab) -eq 1 ]] || fail "one grab for a missing node"
+echo 0 > "$tmp/online"; event
+waitfor '[[ ! -e $tmp/active ]]' || fail "the node present and 0 releases the lock"
+[[ $(count release) -eq 1 ]] || fail "one release"
+rm -f "$tmp/online"; event
+waitfor '[[ -e $tmp/active ]]' || fail "the node going away blocks again"
+[[ $(count grab) -eq 2 ]] || fail "a second grab after the node went away"
+
+# 2. 1 -> 0 -> 1: one grab and one release per transition, none stacked
+echo 0 > "$tmp/online"; event
+waitfor '[[ ! -e $tmp/active ]]' || fail "0 releases"
+g=$(count grab); r=$(count release)
+echo 1 > "$tmp/online"; event
+waitfor '[[ -e $tmp/active ]]' || fail "1 grabs"
+[[ $(count grab) -eq $((g + 1)) ]] || fail "one grab on the plug"
+event; event; settle
+[[ $(count grab) -eq $((g + 1)) && $(count release) -eq $r ]] || fail "repeated events while online stack nothing"
+# an empty read (an I2C error) keeps the lock; so does an unreadable file
+: > "$tmp/online"; event; settle
+[[ -e $tmp/active && $(count release) -eq $r ]] || fail "an empty read keeps the lock"
+echo 1 > "$tmp/online"; event; settle
+[[ $(count grab) -eq $((g + 1)) ]] || fail "the lock is the same holder after the empty read"
+echo 0 > "$tmp/online"; event
+waitfor '[[ ! -e $tmp/active ]]' || fail "0 releases again"
+[[ $(count release) -eq $((r + 1)) ]] || fail "one release per unplug"
+echo 1 > "$tmp/online"; event
+waitfor '[[ -e $tmp/active ]]' || fail "replug grabs"
+[[ $(count grab) -eq $((g + 2)) ]] || fail "one grab per replug"
+# only one systemd-inhibit alive at any time
+[[ $(pgrep -c -P "$spid" -f systemd-inhibit || :) -le 1 ]] || fail "two holders at once"
+
+# 3. stop: TERM releases the lock, stops the monitor and removes the scratch dir
+mpid=$(cat "$tmp/pid.udevadm")
+kill "$spid"
+waitfor '! kill -0 $spid 2>/dev/null' || fail "TERM stops the blocker"
+wait "$spid" 2>/dev/null || :
+[[ ! -e $tmp/active ]] || fail "TERM releases the lock"
+waitfor '! kill -0 $mpid 2>/dev/null' || fail "TERM stops the monitor"
+[[ -z $(ls -A "$TMPDIR") ]] || fail "the scratch directory is removed"
+
+# 4. the plug that happens before the monitor listens: online goes 0 -> 1
+# while the fake holds its header back; the first reading comes after the
+# header, so the lock is held, and none was taken before it
+rm -f "$tmp/log" "$tmp/active"; echo 0 > "$tmp/online"
+HEADER_DELAY=0.8 DURING_DELAY=1 start
+settle
+[[ ! -e $tmp/log ]] || fail "nothing is read or held before the monitor is listening"
+waitfor '[[ -e $tmp/active ]]' || fail "a plug between the start and the listen is not lost"
+kill "$spid"; wait "$spid" 2>/dev/null || :
+[[ ! -e $tmp/active ]] || fail "released on stop"
+
+# 5. the monitor ending stops the blocker with a failure, lock released
+rm -f "$tmp/log"; echo 1 > "$tmp/online"
+start
+waitfor '[[ -e $tmp/active ]]' || fail "online at start grabs"
+kill "$(cat "$tmp/pid.udevadm")"
+rc=0; wait "$spid" || rc=$?
+[[ $rc -eq 1 && ! -e $tmp/active ]] || fail "a dead monitor exits 1 with the lock released (rc=$rc)"
+printf 'ok - plugged-inhibit: no polling, one holder per plug, a missing node blocks, stop releases\n'

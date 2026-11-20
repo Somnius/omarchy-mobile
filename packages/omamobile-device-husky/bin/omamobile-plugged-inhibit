@@ -3,22 +3,88 @@
 # Hold a logind sleep inhibitor (block) while max77759-charger is online.
 # The charger's temperature guard is delayed work: s2idle stops it while the
 # chip goes on charging, so the phone must not sleep on the cable.
+# Event driven, no polling: this blocks on udev's power_supply change events
+# and re-reads the online file on each one. The first read comes after
+# `udevadm monitor` has printed its header, which it does once its socket is
+# listening, so a plug between the read and the listen cannot be lost.
 # udev starts this when the charger's power supply appears
 # (80-omamobile-charger.rules); with the charger blacklisted it never
-# appears, and this never runs. It exits when the charger goes away.
+# appears, and this never runs.
+# State: online 1 or the node missing (fail closed) holds the lock; 0
+# releases it; an empty or failed read (an I2C error) keeps whatever is
+# held. There is one holder at most: a replug while held takes nothing more.
+# The holder is a systemd-inhibit around a cat on a fifo; closing the fifo
+# ends cat, so the lock is released by its owner, not by a signal. On
+# TERM/INT/HUP/EXIT the lock is released and the monitor stopped.
 # Limits: a cable plugged in while already asleep is not covered (nothing
-# wakes the phone), and polling is 1 s, so a suspend within about a second
-# of plug-in can get through. Once held, the lock goes only on a 0 or when
-# the file is gone: an empty or failed read (an I2C error) keeps holding.
+# wakes the phone). If systemd-inhibit dies between events (logind restart)
+# it is taken again at the next power_supply event, not before. If the
+# monitor itself dies this releases the lock and exits 1 (the unit restarts
+# it).
 C=${OMAMOBILE_CHARGER_ONLINE:-/sys/class/power_supply/max77759-charger/online}
-while [ -r "$C" ]; do
-  if [ "$(cat "$C" 2>/dev/null)" = 1 ]; then
-    # the lock lives exactly as long as the cable is in
-    systemd-inhibit --what=sleep --mode=block --who=omamobile-charger \
-      --why="charging: the charge guard does not run during sleep" \
-      sh -c 'while [ -e "$1" ] && [ "$(cat "$1" 2>/dev/null)" != 0 ]; do sleep 1; done' _ "$C" \
-      || { echo "omamobile-plugged-inhibit: systemd-inhibit failed, sleep is not blocked" >&2; exit 1; }
+d=$(mktemp -d) || exit 1
+ev=$d/events
+mkfifo "$ev" || exit 1
+hpid=
+mpid=
+n=0
+said=
+
+release() {
+  exec 9>&-
+  if [ -n "$hpid" ]; then wait "$hpid" 2>/dev/null; hpid=; fi
+}
+
+hold() { # why
+  if [ -n "$hpid" ] && kill -0 "$hpid" 2>/dev/null; then return; fi
+  if [ -n "$hpid" ]; then # it died on its own
+    echo "omamobile-plugged-inhibit: the inhibitor went away, taking it again" >&2
+    release
   fi
-  sleep 1
+  n=$((n + 1))
+  mkfifo "$d/hold$n" || return
+  systemd-inhibit --what=sleep --mode=block --who=omamobile-charger \
+    --why="$1" sh -c 'exec cat >/dev/null' <"$d/hold$n" &
+  hpid=$!
+  exec 9<>"$d/hold$n" # read-write: never blocks, closing it gives cat its EOF
+}
+
+reconcile() {
+  if [ -r "$C" ]; then
+    v=$(cat "$C" 2>/dev/null) || v=
+    said=
+  elif [ -e "$C" ]; then
+    v= # present but unreadable
+  else
+    v=missing
+  fi
+  case $v in
+    1) hold "charging: the charge guard does not run during sleep" ;;
+    missing)
+      [ -n "$said" ] || echo "omamobile-plugged-inhibit: $C missing, blocking sleep until it appears" >&2
+      said=1
+      hold "charger driver not present: sleep stays blocked" ;;
+    0) release ;;
+  esac
+}
+
+stop() {
+  trap '' TERM INT HUP
+  release
+  [ -z "$mpid" ] || kill "$mpid" 2>/dev/null
+  rm -rf "$d"
+}
+trap 'stop; exit 0' TERM INT HUP
+trap stop EXIT
+
+udevadm monitor --udev --subsystem-match=power_supply >"$ev" &
+mpid=$!
+exec 8<"$ev"
+while IFS= read -r line <&8; do
+  case $line in
+    "UDEV - "*) reconcile ;;       # header: listening now, take the first reading
+    UDEV*"(power_supply)"*) reconcile ;;
+  esac
 done
-echo "omamobile-plugged-inhibit: $C is gone, stopping" >&2
+echo "omamobile-plugged-inhibit: udevadm monitor ended, stopping" >&2
+exit 1
