@@ -173,7 +173,7 @@ test/plugged-inhibit || fail "test/plugged-inhibit"
 unit=vendor/systemd/system/omamobile-plugged-inhibit.service
 grep -qx 'StartLimitIntervalSec=0' "$unit" && grep -qx 'RestartSec=5' "$unit" \
   || fail "the blocker unit never hits the start limit and stays failed"
-pass "the sleep blocker starts with the charger, follows udev events (no polling), and holds one lock while it is online or the node is missing"
+pass "the sleep blocker starts with the charger, follows udev events, holds one lock while it is online, and stops when the charger node goes away"
 bash -n bin/omamobile-usb-rescue || fail "the USB rescue parses"
 grep -q '10cb0000.i2c' bin/omamobile-usb-rescue || fail "the USB rescue watches husky's bus (hsi2c_11)"
 grep -q 'i2cset -f -y "$bus" $tcpc 0x93 0x09' bin/omamobile-usb-rescue || fail "the USB rescue closes the data switch"

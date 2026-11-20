@@ -1,38 +1,53 @@
-#!/bin/sh
+#!/bin/bash
 # SPDX-License-Identifier: MIT
 # Hold a logind sleep inhibitor (block) while max77759-charger is online.
 # The charger's temperature guard is delayed work: s2idle stops it while the
 # chip goes on charging, so the phone must not sleep on the cable.
-# Event driven, no polling: this blocks on udev's power_supply change events
-# and re-reads the online file on each one. The first read comes after
-# `udevadm monitor` has printed its header, which it does once its socket is
-# listening, so a plug between the read and the listen cannot be lost.
+# Event driven: this blocks on udev's power_supply change events and re-reads
+# the online file on each one. The first read comes after `udevadm monitor`
+# has printed its header, which it does once its socket is listening, so a
+# plug between the read and the listen cannot be lost.
 # udev starts this when the charger's power supply appears
 # (80-omamobile-charger.rules); with the charger blacklisted it never
 # appears, and this never runs.
+# Why there are timers as well: the driver's get_online() is true only when
+# the chip's input is valid AND its mode is CHG_BUCK_ON, and the mode is set
+# later, in the driver's psy_work, with no uevent of its own. A plug can
+# therefore turn online to 1 after the last event. So after every event the
+# file is read again after 1 s and after 3 s (DELAYS), using `read -t` on the
+# event fifo as the timer (no sleep, no polling loop), and while NOT holding
+# a slow backstop reads it every 30 s (BACKSTOP) in case an event or the
+# mode change was missed. While holding, event re-reads are all that is
+# needed: the lock goes only on a reading of 0 or the node being gone.
 # State: online 1 holds the lock; 0 releases it; the node missing (at the
-# first reading or later) releases it and exits 0, as before, since the
-# charger is blacklisted on the daily system and sleep must not stay blocked; an empty or failed read (an I2C error) keeps whatever is
-# held. There is one holder at most: a replug while held takes nothing more.
+# first reading or later) releases it and exits 0, since the charger is
+# blacklisted on the daily system and sleep must not stay blocked; an empty
+# or failed read (an I2C error) keeps whatever is held. There is one holder
+# at most: a replug while held takes nothing more.
 # The holder is a systemd-inhibit around a cat on a fifo; closing the fifo
-# ends cat, so the lock is released by its owner, not by a signal. On
-# TERM/INT/HUP/EXIT the lock is released and the monitor stopped.
+# ends cat, so the lock is released by its owner, not by a signal. If the
+# holder is dead right after it starts, this exits 1 ("systemd-inhibit
+# failed") and the unit retries. On TERM/INT/HUP/EXIT the lock is released
+# and the monitor stopped.
 # Limits: a cable plugged in while already asleep is not covered (nothing
-# wakes the phone). If systemd-inhibit dies between events (logind restart)
-# it is taken again at the next power_supply event, not before. If the
-# monitor itself dies this releases the lock and exits 1 (the unit restarts
-# it).
+# wakes the phone). If systemd-inhibit dies later (logind restart) it is
+# taken again at the next reading, not before. If the monitor itself dies
+# this releases the lock and exits 1 (the unit restarts it).
 C=${OMAMOBILE_CHARGER_ONLINE:-/sys/class/power_supply/max77759-charger/online}
+read -r D1 D2 <<<"${OMAMOBILE_PLUG_DELAYS:-1 2}" # after an event: +D1, then +D2 more
+BACKSTOP=${OMAMOBILE_BACKSTOP:-30}
 d=$(mktemp -d) || exit 1
 ev=$d/events
-mkfifo "$ev" || exit 1
+mkfifo "$ev" "$d/timer" || exit 1
 hpid=
+hfifo=
 mpid=
 n=0
 
 release() {
   exec 9>&-
   if [ -n "$hpid" ]; then wait "$hpid" 2>/dev/null; hpid=; fi
+  [ -z "$hfifo" ] || { rm -f "$hfifo"; hfifo=; }
 }
 
 hold() { # why
@@ -42,11 +57,19 @@ hold() { # why
     release
   fi
   n=$((n + 1))
-  mkfifo "$d/hold$n" || return
+  hfifo=$d/hold$n
+  mkfifo "$hfifo" || return
+  # fd 9 first (read-write, never blocks): closing it gives cat its EOF, and
+  # the holder must not inherit it or release could wait for itself
+  exec 9<>"$hfifo"
   systemd-inhibit --what=sleep --mode=block --who=omamobile-charger \
-    --why="$1" sh -c 'exec cat >/dev/null' <"$d/hold$n" &
+    --why="$1" sh -c 'exec cat >/dev/null' <"$hfifo" 9>&- 8<&- 7<&- &
   hpid=$!
-  exec 9<>"$d/hold$n" # read-write: never blocks, closing it gives cat its EOF
+  read -r -t 0.3 <&7 || : # a failing systemd-inhibit is dead by now
+  if ! kill -0 "$hpid" 2>/dev/null; then
+    echo "omamobile-plugged-inhibit: systemd-inhibit failed, sleep is not blocked" >&2
+    exit 1
+  fi
 }
 
 reconcile() {
@@ -75,14 +98,25 @@ stop() {
 trap 'stop; exit 0' TERM INT HUP
 trap stop EXIT
 
-udevadm monitor --udev --subsystem-match=power_supply >"$ev" &
+exec 7<>"$d/timer" # never written: a read -t on it is a plain timer
+udevadm monitor --udev --subsystem-match=power_supply >"$ev" 7<&- &
 mpid=$!
 exec 8<"$ev"
-while IFS= read -r line <&8; do
-  case $line in
-    "UDEV - "*) reconcile ;;       # header: listening now, take the first reading
-    UDEV*"(power_supply)"*) reconcile ;;
-  esac
+step=0 # re-reads still due after the last event: 2, 1, 0
+while :; do
+  if [ "$step" = 2 ]; then t=$D1; elif [ "$step" = 1 ]; then t=$D2
+  elif [ -z "$hpid" ]; then t=$BACKSTOP; else t=; fi
+  if IFS= read -r ${t:+-t "$t"} line <&8; then
+    case $line in
+      "UDEV - "*) reconcile; step=2 ;;   # header: listening now, take the first reading
+      UDEV*"(power_supply)"*) reconcile; step=2 ;;
+    esac
+  else
+    rc=$?
+    [ "$rc" -gt 128 ] || break # a timeout is a re-read, anything else is EOF
+    reconcile
+    [ "$step" = 0 ] || step=$((step - 1))
+  fi
 done
 echo "omamobile-plugged-inhibit: udevadm monitor ended, stopping" >&2
 exit 1
