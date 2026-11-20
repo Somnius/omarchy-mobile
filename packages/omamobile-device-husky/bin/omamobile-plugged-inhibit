@@ -28,7 +28,10 @@
 # ends cat, so the lock is released by its owner, not by a signal. If the
 # holder is dead right after it starts, this exits 1 ("systemd-inhibit
 # failed") and the unit retries. On TERM/INT/HUP/EXIT the lock is released
-# and the monitor stopped.
+# and the monitor stopped; the signal trap only sets a flag, acted on after
+# a fork's pid is known and around every read, so no lock can be orphaned.
+# The backstop also runs if no header ever arrives (it is the read timeout
+# of the first wait).
 # Limits: a cable plugged in while already asleep is not covered (nothing
 # wakes the phone). If systemd-inhibit dies later (logind restart) it is
 # taken again at the next reading, not before. If the monitor itself dies
@@ -43,6 +46,9 @@ hpid=
 hfifo=
 mpid=
 n=0
+
+term= # set by the signal trap; acted on at safe points, never mid-fork
+chk() { [ -z "$term" ] || exit 0; }
 
 release() {
   exec 9>&-
@@ -65,6 +71,7 @@ hold() { # why
   systemd-inhibit --what=sleep --mode=block --who=omamobile-charger \
     --why="$1" sh -c 'exec cat >/dev/null' <"$hfifo" 9>&- 8<&- 7<&- &
   hpid=$!
+  chk # a TERM that came during the fork is acted on now that hpid is known
   read -r -t 0.3 <&7 || : # a failing systemd-inhibit is dead by now
   if ! kill -0 "$hpid" 2>/dev/null; then
     echo "omamobile-plugged-inhibit: systemd-inhibit failed, sleep is not blocked" >&2
@@ -95,7 +102,7 @@ stop() {
   [ -z "$mpid" ] || kill "$mpid" 2>/dev/null
   rm -rf "$d"
 }
-trap 'stop; exit 0' TERM INT HUP
+trap 'term=1' TERM INT HUP
 trap stop EXIT
 
 exec 7<>"$d/timer" # never written: a read -t on it is a plain timer
@@ -106,13 +113,16 @@ step=0 # re-reads still due after the last event: 2, 1, 0
 while :; do
   if [ "$step" = 2 ]; then t=$D1; elif [ "$step" = 1 ]; then t=$D2
   elif [ -z "$hpid" ]; then t=$BACKSTOP; else t=; fi
+  chk
   if IFS= read -r ${t:+-t "$t"} line <&8; then
+    chk
     case $line in
       "UDEV - "*) reconcile; step=2 ;;   # header: listening now, take the first reading
       UDEV*"(power_supply)"*) reconcile; step=2 ;;
     esac
   else
     rc=$?
+    chk
     [ "$rc" -gt 128 ] || break # a timeout is a re-read, anything else is EOF
     reconcile
     [ "$step" = 0 ] || step=$((step - 1))

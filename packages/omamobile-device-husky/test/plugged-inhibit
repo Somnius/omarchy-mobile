@@ -35,6 +35,7 @@ while IFS= read -r l <&5; do printf '%s\n' "$l"; done
 FAKE
 cat > "$tmp/bin/systemd-inhibit" <<'FAKE'
 #!/bin/sh
+[ -z "$TERM_PARENT" ] || kill -TERM $PPID
 echo "grab $*" >> "$T/log"
 [ -z "$FAIL_INHIBIT" ] || exit 1
 echo $$ > "$T/pid.inhibit"; : > "$T/active"
@@ -137,6 +138,25 @@ grep -q 'went away, taking it again' "$tmp/err" || fail "the retake is logged"
 [[ -z $(ls "$TMPDIR"/*/hold* 2>/dev/null | grep -v "hold$(( $(count grab) ))$") ]] || fail "old hold fifos are removed"
 kill "$spid"; wait "$spid" 2>/dev/null || :
 [[ -z $(ls -A "$TMPDIR") ]] || fail "nothing is left in the scratch dir after TERM"
+
+# 4d. no header ever arrives: the backstop still reads and holds
+rm -f "$tmp/log" "$tmp/active"; echo 0 > "$tmp/online"
+GATE=1 start; settle
+echo 1 > "$tmp/online"
+waitfor '[[ -e $tmp/active ]]' || fail "the backstop runs before any header arrives"
+kill "$spid"; wait "$spid" 2>/dev/null || :
+[[ ! -e $tmp/active ]] || fail "released on stop"
+
+# 4e. a TERM that arrives while the holder is being forked: clean exit 0,
+# no lock left, scratch dir gone
+for i in 1 2 3 4 5; do
+  rm -f "$tmp/log" "$tmp/active"; echo 1 > "$tmp/online"
+  TERM_PARENT=1 start
+  rc=0; wait "$spid" || rc=$?
+  [[ $rc -eq 0 ]] || fail "TERM during the fork exits 0 (rc=$rc, try $i)"
+  waitfor '[[ ! -e $tmp/active ]]' || fail "TERM during the fork leaves no lock (try $i)"
+  [[ -z $(ls -A "$TMPDIR") ]] || fail "TERM during the fork leaves no scratch dir (try $i)"
+done
 
 # 4c. systemd-inhibit failing: exit 1 with the message, nothing held
 rm -f "$tmp/log" "$tmp/active"; echo 1 > "$tmp/online"
