@@ -10,8 +10,9 @@
 # udev starts this when the charger's power supply appears
 # (80-omamobile-charger.rules); with the charger blacklisted it never
 # appears, and this never runs.
-# State: online 1 or the node missing (fail closed) holds the lock; 0
-# releases it; an empty or failed read (an I2C error) keeps whatever is
+# State: online 1 holds the lock; 0 releases it; the node missing (at the
+# first reading or later) releases it and exits 0, as before, since the
+# charger is blacklisted on the daily system and sleep must not stay blocked; an empty or failed read (an I2C error) keeps whatever is
 # held. There is one holder at most: a replug while held takes nothing more.
 # The holder is a systemd-inhibit around a cat on a fifo; closing the fifo
 # ends cat, so the lock is released by its owner, not by a signal. On
@@ -28,7 +29,6 @@ mkfifo "$ev" || exit 1
 hpid=
 mpid=
 n=0
-said=
 
 release() {
   exec 9>&-
@@ -52,7 +52,6 @@ hold() { # why
 reconcile() {
   if [ -r "$C" ]; then
     v=$(cat "$C" 2>/dev/null) || v=
-    said=
   elif [ -e "$C" ]; then
     v= # present but unreadable
   else
@@ -60,10 +59,9 @@ reconcile() {
   fi
   case $v in
     1) hold "charging: the charge guard does not run during sleep" ;;
-    missing)
-      [ -n "$said" ] || echo "omamobile-plugged-inhibit: $C missing, blocking sleep until it appears" >&2
-      said=1
-      hold "charger driver not present: sleep stays blocked" ;;
+    missing) # as #899: the charger is gone, so release and stop
+      echo "omamobile-plugged-inhibit: $C is gone, stopping" >&2
+      exit 0 ;;
     0) release ;;
   esac
 }
