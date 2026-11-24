@@ -16,12 +16,15 @@ whatever video it is handed, as able to reach all memory below 4 GiB, the
 kernel's included. Any program that can open the video node can feed it,
 so only use it for video you trust, and unload it (`sudo modprobe -r
 s5p_mfc`) when you're done. Describing them
-(`iommus`) is what would turn it on by default.
+(`iommus`) is what would turn it on by default. On husky that is more than a
+device-tree change: its System MMU is a v9 block, and the kernel's
+exynos-iommu driver only knows layouts up to v7, so it needs a driver
+variant first.
 
 ## What was tested
 
 husky (MFC v16.6), one phone, 2026-11-23, with #289's commits and a test
-overlay carrying the same 256 MiB pool as `overlays/mfc.dtso` (the file
+overlay carrying the same 256 MiB pool #297 adds (the file
 itself hasn't booted yet; [husky notes](../device/husky/NOTES.md)):
 
 - Decode with FFmpeg, bit-exact against software: H.264, HEVC and VP9
@@ -45,14 +48,18 @@ Two husky limits:
   clocks aren't described, so it runs on what the bootloader leaves on. If
   a later release drops `pd_ignore_unused`, don't use this overlay until
   pd_mfc is described.
-- The overlay adds a 256 MiB reusable pool below 4 GiB. The display pool
-  fits beside it with no room to spare, so don't combine it with other
-  overlays that reserve memory in that range.
+- The overlay switches on a 256 MiB reusable pool below 4 GiB that the
+  kernel describes but leaves disabled
+  ([#297](https://github.com/derekross/linux-omamobile/pull/297)). The
+  display pool fits beside it with no room to spare, so don't combine it
+  with other overlays that reserve memory in that range.
 
 ## Turning it on
 
 This needs a build host set up as in [CONTRIBUTING.md §4](../CONTRIBUTING.md#4-the-development-loop),
-a kernel with #289 (husky) or #250 (panther), and the phone running a
+a kernel with #289 and #297 (husky; the MFC is in kernel-2026.11.24, the
+pool isn't in a `kernel-*` tag yet, so the overlay won't apply on
+2026.11.24 or older) or #250 (panther), and the phone running a
 development install from slot B: `bin/omamobile push` refuses a release on
 slot A, and there is no supported route for one yet. For a Pixel 7,
 use `panther` wherever `husky` appears, `s5p-mfc-v15.fw`, and no `-s`.
@@ -81,10 +88,14 @@ grep S5P_MFC "$KERNEL_OUT/.config"   # wants CONFIG_VIDEO_SAMSUNG_S5P_MFC=m
    DEVICE=husky bin/omamobile push
    ```
 
-3. After the restart, see whether the driver is loaded, and load it if not:
+   On husky, before the first boot with it, blacklist `s5p_mfc` (a file in
+   `/etc/modprobe.d/`): it has never loaded by itself at boot.
+
+3. After the restart, load it by hand with `sudo dmesg -w` running in a
+   second shell:
 
    ```
-   lsmod | grep s5p_mfc || sudo modprobe s5p_mfc
+   sudo modprobe s5p_mfc
    ls /dev/video*
    ```
 
