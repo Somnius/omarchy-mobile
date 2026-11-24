@@ -9,13 +9,13 @@ phone who wants to turn it on anyway.
 
 ## Why it's off
 
-The MFC's System MMUs and the S2MPU in front of them aren't described in the
-kernel yet, so they stay as the bootloader leaves them (in bypass on
+The MFC's System MMU and S2MPU (two of each on panther) aren't described in
+the kernel yet, so they stay as the bootloader leaves them (in bypass on
 panther; not checked on husky). Treat Google's closed firmware, parsing
 whatever video it is handed, as able to reach all memory below 4 GiB, the
 kernel's included. Any program that can open the video node can feed it,
 so only use it for video you trust, and unload it (`sudo modprobe -r
-s5p_mfc`) when you're done. Describing the System MMUs and S2MPUs
+s5p_mfc`) when you're done. Describing them
 (`iommus`) is what would turn it on by default.
 
 ## What was tested
@@ -54,8 +54,8 @@ Two husky limits:
 This needs a build host set up as in [CONTRIBUTING.md §4](../CONTRIBUTING.md#4-the-development-loop),
 a kernel with #289 (husky) or #250 (panther), and the phone running a
 development install from slot B: `bin/omamobile push` refuses a release on
-slot A, and there is no supported route for one yet. Below, use
-`DEVICE=panther` and `s5p-mfc-v15.fw` for a Pixel 7.
+slot A, and there is no supported route for one yet. For a Pixel 7,
+use `panther` wherever `husky` appears, `s5p-mfc-v15.fw`, and no `-s`.
 
 1. Stage the firmware from your own factory image (Omamobile can't ship it):
 
@@ -74,6 +74,7 @@ slot A, and there is no supported route for one yet. Below, use
 
    ```
    DEVICE=husky bin/omamobile kernel
+grep S5P_MFC "$KERNEL_OUT/.config"   # wants CONFIG_VIDEO_SAMSUNG_S5P_MFC=m
    DEVICE=husky bin/omamobile modules
    DEVICE=husky bin/omamobile initramfs
    DEVICE=husky bin/omamobile images      # prints "DTB overlays: mfc"
@@ -107,7 +108,7 @@ ffmpeg -i in.mp4 -c:v h264_v4l2m2m -b:v 4M out.mp4    # encode
 ```
 
 `mpv --hwdec=v4l2m2m-copy` and GStreamer's `v4l2h264dec` go through the same
-interface; neither has been tried with the 256 MiB pool.
+interface; both were tried on the 128 MiB pool ([#289](https://github.com/derekross/linux-omamobile/pull/289)), not yet with 256 MiB.
 
 Keep an eye on the heat: the four-at-once run was stopped at 60 C, and power
 draw isn't measured.
