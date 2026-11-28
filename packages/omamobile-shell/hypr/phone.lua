@@ -183,9 +183,10 @@ local function rate_rule()
   end
   if not mon and #mons == 1 then mon = mons[1] end
   if not mon or type(mon.name) ~= "string" or not mon.name:match("^[%w_.-]+$") then return end
-  local size = mon.mode or {}
+  -- width and height are the pixel size, as available_modes are; mon.mode is the logical size (divided by the
+  -- scale), never used here. Either orientation, as hyprctl may report the size turned.
   local function token(want)
-    for _, wh in ipairs({ { size.width, size.height }, { size.height, size.width } }) do
+    for _, wh in ipairs({ { mon.width, mon.height }, { mon.height, mon.width } }) do
       for _, md in ipairs(mon.available_modes or {}) do
         if md.width == wh[1] and md.height == wh[2] and math.floor(md.refresh_rate + 0.5) == want then
           return string.format("%dx%d@%.3f", md.width, md.height, md.refresh_rate)
