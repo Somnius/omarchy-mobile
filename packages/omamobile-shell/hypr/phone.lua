@@ -162,6 +162,9 @@ hl.on("config.reloaded", function() hl.exec_cmd(apply_rate) end)
 -- with neither, no rule is added and Hyprland's own rule stays, as before. At
 -- the very first load there are no monitors yet: the apply above covers that.
 -- The rate file rule is the one display.sh (read_rate) and autorotate.py keep.
+-- The rule carries the live scale too, so a scale edited in monitors.lua does
+-- not take effect on a reload while this rule is added (one reason to move the
+-- rate into monitors.lua itself, as Derek suggests).
 -- OMAMOBILE_RATE_DEFAULT_FILE redirects the device default, for the tests only.
 local function read_rate(path)
   local f = io.open(path, "rb")
@@ -200,6 +203,8 @@ local function rate_rule()
   if not mode then return end
   hl.monitor({ output = mon.name, mode = mode, position = string.format("%dx%d", mon.x or 0, mon.y or 0),
                scale = mon.scale, transform = mon.transform })
+  -- a reload also puts the touch transform back to 0: keep it with the screen, the pair auto-rotate sends
+  hl.config({ input = { touchdevice = { transform = mon.transform, output = mon.name } } })
 end
 local rate_ok, rate_err = pcall(rate_rule)
 if not rate_ok then print("omamobile: refresh rate rule: " .. tostring(rate_err)) end

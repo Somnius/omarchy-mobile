@@ -16,8 +16,9 @@
 #                                  It waits up to 5 s for the monitor at a session start, sends nothing when the
 #                                  panel already runs the wanted rate, and reads the rate back: with the screen off
 #                                  (DPMS) Hyprland ignores a monitor rule and still exits 0, so apply then sends
-#                                  nothing and fails; the rate comes back at the next config reload, rotation (when
-#                                  auto-rotate is on) or Settings tap, not when the screen comes on.
+#                                  nothing and fails; omamobile-shell's phone.lua also keeps the rate as a monitor rule of
+#                                  the config, so a reload (screen on or off) keeps it, and the screen comes back on
+#                                  at the rate it had.
 #                                  apply and set refresh take a lock, so two applies (session start and the first
 #                                  config reload) never interleave.
 # The device default is a bare number in /usr/share/omamobile/refresh-rate-default, shipped by a device package that
@@ -26,7 +27,7 @@
 # Every answer to get and set carries "saved" and "default" (0 for none). The rates are the monitor's own availableModes at its current width and height. The choice is saved as a bare number
 # in ~/.config/omamobile/refresh-rate (a fixed path: the
 # auto-rotate user service may not see a session-only XDG_CONFIG_HOME), which `apply` and omamobile-sensors' auto-rotate read (the
-# shell's Hyprland config carries no monitor rule, so this is the only place a rate is set; phone.lua runs `apply` at
+# shell's phone.lua reads it too and adds the rate as a monitor rule of the config at each load, and runs `apply` at
 # session start and after every config reload). A saved rate the panel no longer lists is ignored: the device default
 # if listed, else the monitor is left as Hyprland set it, so the screen cannot go black. The monitor is the
 # built-in panel (DSI-* or eDP-*), else the only one, else the focused one. Without a monitor the brightness
@@ -236,7 +237,7 @@ apply)
   [[ $refresh != "$want" ]] || { out_saved; exit 0; }
   if [[ -z $fake ]]; then
     # Hyprland ignores the rule while the screen is off (and still exits 0): nothing is sent, and the failure says so
-    [[ $dpms == 1 ]] || fail "the screen is off; the rate is applied at the next config reload, rotation or Settings tap"
+    [[ $dpms == 1 ]] || fail "the screen is off; the config rule keeps the rate, or tap it in Settings"
     # the transform is read again right before the eval: auto-rotate may turn the screen after the first read, and
     # the eval would turn it back; the gap left is this one read (a hyprctl call and a python start) and the eval
     readmon || fail "cannot read the monitor"
