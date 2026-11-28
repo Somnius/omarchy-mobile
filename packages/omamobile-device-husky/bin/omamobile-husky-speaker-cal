@@ -56,10 +56,11 @@ MOUNTINFO=${OMAMOBILE_MOUNTINFO:-/proc/self/mountinfo}
 RUNDIR=${OMAMOBILE_RUN_DIR:-/run}
 state=${OMAMOBILE_STATE_DIR:-/var/lib/omamobile}
 marker=$state/speaker-cal-started
-# Written when a start or --retry run ends (calibrated, skipped or failed) and
-# by --stop-post: the user's WirePlumber waits for it (at most 10 s, the
-# package's wireplumber.service drop-in), so no stream opens the speaker PCM
-# before the calibration had its chance.
+# Removed when a start or --retry run begins, written when it ends
+# (calibrated, skipped or failed) and by --stop-post: the user's WirePlumber
+# waits for it (omamobile-husky-speaker-cal-wait, from the package's
+# wireplumber.service drop-in), so no stream opens the speaker PCM before the
+# calibration had its chance.
 done_stamp=${OMAMOBILE_SPK_DONE:-/run/omamobile/speaker-cal.done}
 mark_done() { mkdir -p "${done_stamp%/*}" 2>/dev/null && : > "$done_stamp" 2>/dev/null || true; }
 # "control=value" to put back, for the amplifier being written
@@ -198,6 +199,7 @@ case ${1:-start} in
   --stop-post) stop_post; rc=$?; mark_done; exit $rc ;;
   *) echo "usage: $0 [start|--retry|check|--stop-post]" >&2; exit 2 ;;
 esac
+rm -f "$done_stamp"
 trap mark_done EXIT
 
 if [[ -e $marker ]]; then

@@ -297,22 +297,14 @@ grep -qE '^After=(.* )?alsa-restore\.service( |$)' "$spkunit" || fail "the speak
 spkwp=vendor/systemd/user/wireplumber.service.d/50-omamobile-husky-speaker-cal.conf
 [[ -f $tmp/root/usr/lib/systemd/user/wireplumber.service.d/50-omamobile-husky-speaker-cal.conf ]] \
   || fail "install stages the WirePlumber drop-in"
-[[ $(grep -c '^ExecStartPre=-' "$spkwp") == 1 && $(grep -c '^Exec' "$spkwp") == 1 ]] || fail "the drop-in only adds one ExecStartPre that cannot fail the start"
+grep -qx 'ExecStartPre=-/usr/bin/omamobile-husky-speaker-cal-wait' "$spkwp" || fail "the drop-in runs the wait, which cannot fail the start"
+[[ $(grep -c '^Exec' "$spkwp") == 1 ]] || fail "the drop-in adds only the wait"
+grep -qx 'TimeoutStartSec=150' "$spkwp" || fail "WirePlumber's start timeout leaves room for the 110 s cap"
 ! grep -qE '^(Requires|Requisite|BindsTo|After|Wants)=' "$spkwp" || fail "the drop-in adds no dependency on the system unit"
-grep -q '/run/omamobile/speaker-cal.done' "$spkwp" || fail "the drop-in waits for the stamp"
-grep -q 'is-enabled --quiet omamobile-husky-speaker-cal.service || exit 0' "$spkwp" || fail "the drop-in does not wait when the unit is not enabled"
-# run the drop-in's command with stand-ins: stamp there, stamp late, never, not enabled
-wpcmd=$(sed -n "s/^ExecStartPre=-\/bin\/sh -c '\(.*\)'$/\1/p" "$spkwp" | sed 's/\$\$/$/g; s#/run/omamobile/#'"$tmp"'/wp/#g')
-[[ -n $wpcmd ]] || fail "the drop-in's command is found"
-mkdir -p "$tmp/wpbin" "$tmp/wp"
-printf '#!/bin/sh\n[ -e "%s/wp/enabled" ]\n' "$tmp" > "$tmp/wpbin/systemctl"; chmod +x "$tmp/wpbin/systemctl"
-wprun() { local s=$SECONDS; PATH=$tmp/wpbin:$PATH sh -c "$wpcmd" || fail "the drop-in's command exits 0"; echo $((SECONDS - s)); }
-: > "$tmp/wp/enabled"; : > "$tmp/wp/speaker-cal.done"
-(( $(wprun) <= 1 )) || fail "a stamp that is there: no wait"
-rm -f "$tmp/wp/speaker-cal.done"; ( sleep 2; : > "$tmp/wp/speaker-cal.done" ) &
-w=$(wprun); wait; (( w >= 1 && w <= 4 )) || fail "a late stamp: waits for it ($w s)"
-rm -f "$tmp/wp/speaker-cal.done"; w=$(wprun); (( w >= 9 && w <= 13 )) || fail "no stamp: gives up after about 10 s ($w s)"
-rm -f "$tmp/wp/enabled"; (( $(wprun) <= 1 )) || fail "unit not enabled: no wait"
+[[ -x $tmp/root/usr/bin/omamobile-husky-speaker-cal-wait ]] || fail "install stages the wait"
+grep -qx 'cap=${OMAMOBILE_SPK_WAIT_CAP:-110}' bin/omamobile-husky-speaker-cal-wait || fail "the wait is capped at 110 s"
+bash -n bin/omamobile-husky-speaker-cal-wait || fail "the wait parses"
+test/speaker-cal-wait || fail "test/speaker-cal-wait"
 grep -qx 'ConditionPathExists=/sys/bus/platform/devices/154b0000.aoc' "$spkunit" || fail "the speaker calibration unit needs the AoC node"
 grep -qx 'TimeoutStopSec=15' "$spkunit" || fail "a timed-out speaker calibration gets SIGKILL 15 s after SIGTERM, not 90 s"
 grep -qx 'SuccessExitStatus=3' "$spkunit" || fail "the script's skip (exit 3) is not a failed unit"

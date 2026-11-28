@@ -27,6 +27,7 @@ key() { echo "${1// /_}"; }
 listed() { grep -qxF "$1" "$FAKE/ctls"; }
 # a start run must have its marker on disk before the first amixer call
 [[ -n ${TEST_MARKER:-} && ! -s $TEST_MARKER ]] && echo "no-marker $1" >> "$FAKE/log"
+[[ -n ${TEST_STAMP:-} && -e $TEST_STAMP ]] && echo "stamp-during-run $1" >> "$FAKE/log"
 case $1 in
   controls)
     if [[ -s $FAKE/late ]]; then
@@ -527,4 +528,13 @@ reset; loaded_and_run; rm -rf "$T/done"
 out=$(run check) || true; [[ ! -e $stamp ]] || fail "check writes no done stamp"
 rc=0; out=$(run --stop-post) || rc=$?; [[ $rc == 0 && -e $stamp ]] || fail "--stop-post writes the done stamp ($rc): $out"
 rm -rf "$T/done"
-pass "the done stamp: written after a calibration, a skip, a failure and --stop-post, not by check"
+reset; loaded_and_run; mkdir -p "$T/done"; : > "$stamp"
+rc=0; out=$(TEST_STAMP=$stamp run) || rc=$?
+[[ $rc == 0 && -e $stamp ]] && ! grep -q '^stamp-during-run' "$F/log" || fail "a run removes an old stamp before its first amixer call and writes it at the end ($rc)"
+reset; loaded_and_run; mkdir -p "$st" "$T/done"; date -Is > "$st/speaker-cal-started"; : > "$stamp"
+rc=0; out=$(TEST_STAMP=$stamp run --retry) || rc=$?
+[[ $rc == 0 && -e $stamp ]] && ! grep -q '^stamp-during-run' "$F/log" || fail "--retry removes an old stamp first too ($rc)"
+reset; loaded_and_run; mkdir -p "$T/done"; : > "$stamp"; out=$(run check) || true
+[[ -e $stamp ]] || fail "check keeps the stamp"
+rm -rf "$T/done"
+pass "the done stamp: a real run (start, --retry) removes an old one first; written after a calibration, a skip, a failure and --stop-post, not by check"

@@ -1,0 +1,43 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# Run by the user's wireplumber.service (ExecStartPre=-, the package's
+# drop-in): wait until omamobile-husky-speaker-cal has finished, so no stream
+# opens the speaker PCM while the calibration writes. Finished means the
+# stamp the script writes when a run ends (calibrated, skipped, failed, or
+# --stop-post after a kill). It waits only while the run can still come:
+# the unit or the AoC start is activating, the unit has a queued job, or the
+# boot is still starting and the unit was never tried. It returns at once
+# when the unit is not enabled, the AoC node is missing, the AoC start
+# failed, or the unit is done without a stamp (active, failed, or inactive
+# after its condition was checked). At most 110 s, then WirePlumber starts
+# anyway. It always exits 0.
+set -uo pipefail
+unit=omamobile-husky-speaker-cal.service
+aocunit=omamobile-husky-aoc.service
+stamp=${OMAMOBILE_SPK_DONE:-/run/omamobile/speaker-cal.done}
+aoc=${OMAMOBILE_AOC_NODE:-/sys/bus/platform/devices/154b0000.aoc}
+cap=${OMAMOBILE_SPK_WAIT_CAP:-110}
+step=${OMAMOBILE_SPK_WAIT_STEP:-0.2}
+log() { echo "omamobile-husky-speaker-cal-wait: $*" >&2; }
+
+systemctl --system is-enabled --quiet "$unit" || exit 0
+[[ -e $aoc ]] || exit 0
+end=$((SECONDS + cap))
+while [[ ! -e $stamp ]]; do
+  (( SECONDS < end )) || { log "no stamp after ${cap} s; starting anyway"; exit 0; }
+  state=$(systemctl --system show -P ActiveState "$unit" 2>/dev/null)
+  aocstate=$(systemctl --system show -P ActiveState "$aocunit" 2>/dev/null)
+  job=$(systemctl --system list-jobs --no-legend "$unit" 2>/dev/null)
+  [[ $aocstate == failed && -z $job ]] && exit 0
+  wait=
+  case $state in activating|reloading) wait=1 ;; esac
+  case $aocstate in activating|reloading) wait=1 ;; esac
+  [[ -n $job ]] && wait=1
+  if [[ -z $wait && $state == inactive && $(systemctl --system show -P ConditionTimestampMonotonic "$unit" 2>/dev/null) == 0 \
+        && $(systemctl --system is-system-running 2>/dev/null) == starting ]]; then
+    wait=1
+  fi
+  [[ -n $wait ]] || exit 0
+  sleep "$step"
+done
+exit 0
