@@ -145,11 +145,64 @@ o.launch_on_start("omamobile-onboarding --nudge")
 -- nothing when the panel already runs the rate, takes a lock (session start
 -- and the first reload may both run it), waits up to 5 s for the monitor and
 -- reads the rate back. With the screen off Hyprland ignores the rule, so apply
--- fails then (logged) and the rate comes back at the next reload or rotation.
+-- fails then (logged); the config rule below keeps the rate across a reload.
 local apply_rate = o.launch("bash -c 'f=/usr/lib/omamobile-settings/backends/display.sh; [ -r \"$f\" ] || exit 0; "
   .. "out=$(bash \"$f\" apply 2>&1) || logger -t omamobile-display \"apply failed: $out\"; exit 0'")
 hl.on("hyprland.start", function() hl.exec_cmd(apply_rate) end)
 hl.on("config.reloaded", function() hl.exec_cmd(apply_rate) end)
+
+-- The same rate as a rule of this config, so the rule Hyprland keeps is the
+-- chosen one. A reload clears every rule, the eval'd one too, and applies the
+-- config's rules at once, also with the screen off; apply then refuses (the
+-- screen is off) and nothing put the rate back when the screen came on, so a
+-- reload during a screen off left the panel at 120 Hz (seen on the 8 Pro with
+-- the device default). Built from the monitor as it is now (its own mode token,
+-- position, scale and transform, so a reload does not turn the screen back),
+-- only when the saved rate or else the device default is one the panel lists;
+-- with neither, no rule is added and Hyprland's own rule stays, as before. At
+-- the very first load there are no monitors yet: the apply above covers that.
+-- The rate file rule is the one display.sh (read_rate) and autorotate.py keep.
+-- OMAMOBILE_RATE_DEFAULT_FILE redirects the device default, for the tests only.
+local function read_rate(path)
+  local f = io.open(path, "rb")
+  if not f then return nil end
+  local s = f:read("a") or ""
+  f:close()
+  s = s:gsub("\n$", "", 1)
+  return s:match("^[1-9]%d?%d?$") and tonumber(s) or nil
+end
+local function rate_rule()
+  if type(hl.get_monitors) ~= "function" or type(hl.monitor) ~= "function" then return end
+  local mons = hl.get_monitors() or {}
+  local mon
+  for _, m in ipairs(mons) do
+    if type(m.name) == "string" and (m.name:match("^DSI%-") or m.name:match("^eDP%-")) then mon = m; break end
+  end
+  if not mon and #mons == 1 then mon = mons[1] end
+  if not mon or type(mon.name) ~= "string" or not mon.name:match("^[%w_.-]+$") then return end
+  local size = mon.mode or {}
+  local function token(want)
+    for _, wh in ipairs({ { size.width, size.height }, { size.height, size.width } }) do
+      for _, md in ipairs(mon.available_modes or {}) do
+        if md.width == wh[1] and md.height == wh[2] and math.floor(md.refresh_rate + 0.5) == want then
+          return string.format("%dx%d@%.3f", md.width, md.height, md.refresh_rate)
+        end
+      end
+    end
+  end
+  local mode
+  for _, path in ipairs({ (os.getenv("HOME") or "") .. "/.config/omamobile/refresh-rate",
+                          os.getenv("OMAMOBILE_RATE_DEFAULT_FILE") or "/usr/share/omamobile/refresh-rate-default" }) do
+    local want = read_rate(path)
+    mode = want and token(want)
+    if mode then break end
+  end
+  if not mode then return end
+  hl.monitor({ output = mon.name, mode = mode, position = string.format("%dx%d", mon.x or 0, mon.y or 0),
+               scale = mon.scale, transform = mon.transform })
+end
+local rate_ok, rate_err = pcall(rate_rule)
+if not rate_ok then print("omamobile: refresh rate rule: " .. tostring(rate_err)) end
 
 -- The screensaver turns the on-screen keyboard off while it runs and back on
 -- when it exits (patches/omarchy/0006). A session restart, a reboot or the

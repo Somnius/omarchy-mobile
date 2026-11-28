@@ -1253,6 +1253,26 @@ if [[ -n $lua ]]; then
   # The workspace fade's two calls are under pcall: a Hyprland that refuses them loads the rest.
   out=$(FADE_CASE=refused "$lua" test/phone-rules.lua) || { grep -v '^ok' <<<"$out"; fail "phone.lua with the fade's calls refused"; }
   pass "phone.lua: a Hyprland that refuses the fade's calls keeps the cut and loads the rest"
+  # The refresh rate as a config rule: saved rate, else listed device default, else no rule
+  rt=$(mktemp -d); mkdir -p "$rt/home/.config/omamobile"; rf=$rt/home/.config/omamobile/refresh-rate
+  rate_case() { # CASE EXPECT SAVED DEFAULT ("-" for no file)
+    rm -f "$rf" "$rt/default"
+    [[ $3 == - ]] || printf "$3" > "$rf"
+    [[ $4 == - ]] || printf "$4" > "$rt/default"
+    out=$(CASE=$1 EXPECT=$2 HOME=$rt/home OMAMOBILE_RATE_DEFAULT_FILE=$rt/default "$lua" test/phone-rate.lua) \
+      || { echo "$out"; rm -rf "$rt"; fail "phone.lua refresh rate rule ($1, $2, saved '$3', default '$4')"; }
+  }
+  rate_case husky none - -                      # a phone with no choice and no default (the 7 Pro): no rule
+  rate_case husky 1344x2992@60.000 - '60\n'     # the device default
+  rate_case husky 1344x2992@120.000 '120\n' '60\n'  # a saved choice wins
+  rate_case husky 1344x2992@60.000 '90\n' '60\n'    # an unlisted saved rate falls to the default
+  rate_case husky none '90\n' '90\n'            # neither listed: no rule
+  rate_case husky none 'junk' -                 # a junk file: no rule
+  rate_case husky none '60\n\n' -               # the strict rate file rule
+  rate_case husky 1344x2992@60.000 '60' -       # no newline is fine
+  rate_case none none '60\n' '60\n'             # no monitor yet (first load): no rule
+  rm -rf "$rt"
+  pass "phone.lua: the saved or device-default refresh rate is a rule of the config, so a reload keeps it"
   # Dictation keys under Omarchy 4.5's helpers: four homes, four bindings.lua
   dk=$(mktemp -d)
   mkdir -p "$dk/plain/.config/hypr" "$dk/migrated/.config/hypr" "$dk/own/.config/hypr"
