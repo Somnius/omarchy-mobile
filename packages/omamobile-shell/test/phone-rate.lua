@@ -9,16 +9,25 @@
 local case, expect = os.getenv("CASE") or "husky", os.getenv("EXPECT")
 local noop = function() end
 local monitors, touch = {}, {}
+-- As Hyprland 0.57's Lua monitor: width/height the pixel size, available_modes in pixels, mode the logical
+-- size (pixels divided by the scale, turned when the transform is odd), which must not be used for the token.
+local function mon(name, w, h, scale, transform, modes)
+  local lw, lh = w / scale, h / scale
+  if transform % 2 == 1 then lw, lh = lh, lw end
+  local am = {}
+  for _, r in ipairs(modes) do am[#am + 1] = { width = r[1], height = r[2], refresh_rate = r[3] } end
+  return { name = name, x = 0, y = 0, scale = scale, transform = transform, width = w, height = h,
+    mode = { width = lw, height = lh, refresh_rate = 60.0 }, available_modes = am }
+end
 local cases = {
-  husky = { { name = "DSI-1", x = 0, y = 0, scale = 3.2, transform = 1, mode = { width = 1344, height = 2992 },
-    available_modes = { { width = 1344, height = 2992, refresh_rate = 120.0 }, { width = 1344, height = 2992, refresh_rate = 60.0 } } } },
+  husky = { mon("DSI-1", 1344, 2992, 3.2, 1, { { 1344, 2992, 120.0 }, { 1344, 2992, 60.0 } }) },
   none = {},
-  -- hyprctl-style size turned by the transform: the token comes from the swapped size
-  swapped = { { name = "DSI-1", x = 0, y = 0, scale = 3.2, transform = 1, mode = { width = 2992, height = 1344 },
-    available_modes = { { width = 1344, height = 2992, refresh_rate = 60.0 } } } },
+  -- the pixel size reported turned: the token comes from the swapped size
+  swapped = { mon("DSI-1", 2992, 1344, 3.2, 1, { { 1344, 2992, 60.0 } }) },
+  -- unrotated at scale 3.2
+  upright = { mon("DSI-1", 1344, 2992, 3.2, 0, { { 1344, 2992, 120.0 }, { 1344, 2992, 60.0 } }) },
   -- one monitor that is not a built-in panel name
-  other = { { name = "HDMI-A-1", x = 0, y = 0, scale = 3.2, transform = 1, mode = { width = 1344, height = 2992 },
-    available_modes = { { width = 1344, height = 2992, refresh_rate = 60.0 } } } },
+  other = { mon("HDMI-A-1", 1344, 2992, 3.2, 1, { { 1344, 2992, 60.0 } }) },
 }
 local function dsp(name) return function(arg) return { dsp = name, arg = arg } end end
 hl = {
@@ -43,10 +52,10 @@ if expect == "none" then
 else
   local m, want_out = monitors[1], cases[case][1].name
   local tc = touch[1]
-  if #touch ~= 1 or tc.transform ~= 1 or tc.output ~= want_out then
+  if #touch ~= 1 or tc.transform ~= cases[case][1].transform or tc.output ~= want_out then
     print("not ok - " .. label .. ": the touch transform was not kept with the screen"); os.exit(1)
   end
-  if #monitors ~= 1 or m.output ~= want_out or m.mode ~= expect or m.transform ~= 1 or m.scale ~= 3.2 or m.position ~= "0x0" then
+  if #monitors ~= 1 or m.output ~= want_out or m.mode ~= expect or m.transform ~= cases[case][1].transform or m.scale ~= 3.2 or m.position ~= "0x0" then
     print("not ok - " .. label .. ": got " .. (m and tostring(m.mode) .. " transform " .. tostring(m.transform) or "no rule")); os.exit(1)
   end
 end
