@@ -193,7 +193,7 @@ mv "$def.off" "$def"
 rm -f "$TLOG/stuck" "$rf"
 # the screen off (DPMS): nothing is sent and apply fails, saying when it is tried again
 echo false > "$TLOG/dpms"; : > "$TLOG/evals"
-eq "$(rreal apply)" '{"error":"the screen is off; the rate is applied at the next config reload, rotation or Settings tap"}'
+eq "$(rreal apply)" '{"error":"the screen is off; the config rule keeps the rate, or tap it in Settings"}'
 [[ ! -s $TLOG/evals ]] || { echo "FAIL: apply sent an eval with the screen off" >&2; exit 1; }
 rm -f "$TLOG/dpms"
 # retry at a session start: 3 failed monitor reads, then it applies; 10 failed reads give up

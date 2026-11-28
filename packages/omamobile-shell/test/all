@@ -1270,6 +1270,8 @@ if [[ -n $lua ]]; then
   rate_case husky none 'junk' -                 # a junk file: no rule
   rate_case husky none '60\n\n' -               # the strict rate file rule
   rate_case husky 1344x2992@60.000 '60' -       # no newline is fine
+  rate_case swapped 1344x2992@60.000 '60\n' -  # size reported turned: the swapped-size token
+  rate_case other 1344x2992@60.000 '60\n' -    # a single monitor that is not DSI or eDP
   rate_case none none '60\n' '60\n'             # no monitor yet (first load): no rule
   rm -rf "$rt"
   pass "phone.lua: the saved or device-default refresh rate is a rule of the config, so a reload keeps it"
