@@ -89,15 +89,6 @@ def saved_mode(m):
     return None
 
 
-def current_mode(m):
-    """The monitor's current mode as the exact listed token, so a turn keeps the rate it has; "preferred" only
-    if hyprctl gave no usable current rate (then the mode is left to Hyprland as before)."""
-    try:
-        return _token(m, int(round(float(m['refreshRate'])))) or 'preferred'
-    except (KeyError, ValueError, TypeError):
-        return 'preferred'
-
-
 def _read_rate(path):
     """A bare number of 1 to 3 digits, no leading zero, with at most one trailing newline, else None; the same
     rule as read_rate in omamobile-settings' display.sh."""
@@ -144,7 +135,7 @@ def monitor(name=None):
         mons = []
     for m in mons:
         if name is None or m.get('name') == name:
-            return m.get('name'), m.get('scale', 1.0), saved_mode(m) or current_mode(m)
+            return m.get('name'), m.get('scale', 1.0), saved_mode(m) or 'preferred'
     return None, None, 'preferred'
 
 
