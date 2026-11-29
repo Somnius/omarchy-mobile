@@ -193,6 +193,8 @@ refuses preferred 'hl.monitor({ output = "HDMI-A-1" }) hl.monitor({ output = "",
 refuses 60 'hl.monitor({ output = "DSI-1", scale = 2 }) hl.monitor({ output = "DSI-1", mode = "9x9@9" })'
 refuses 60 'hl.monitor({ output = "DSI-1" }) hl.monitor({ output = "DSI-1", mode = m })'
 refuses 60 $'hl.monitor({ output = "DSI-1",\n  mode = "1x1@1" })'
+refuses 60 'hl.monitor' '  ({ output = "DSI-1", mode = "9x9@9" })'
+refuses 60 'hl.monitor -- c' '({ output = "DSI-1" })'
 # a comparison (mode == "a") in the catch-all is not its mode: Default writes nothing and succeeds
 template; sed -i 's/mode = "preferred", position/mode = "preferred", vrr = mode == "a", position/' "$ml"; cp "$ml" "$tmp/ml.before"
 grep -q 'mode == "a"' "$ml"
