@@ -189,6 +189,10 @@ eq "$(tail -n 1 "$ml")" 'hl.monitor({ output = "DSI-1", mode = "1344x2992@60.00"
 # a panel rule or a pinned catch-all that is the second call on a line is seen: write and Default fail, adding nothing
 refuses 60 'hl.monitor({ output = "HDMI-A-1", mode = "1920x1080@60" }) hl.monitor({ output = "DSI-1", mode = "x" })'
 refuses preferred 'hl.monitor({ output = "HDMI-A-1" }) hl.monitor({ output = "", mode = "1344x2992@60.00" })'
+# a second rule for the panel on the same line, or a mode of the panel rule on a later line, also fails
+refuses 60 'hl.monitor({ output = "DSI-1", scale = 2 }) hl.monitor({ output = "DSI-1", mode = "9x9@9" })'
+refuses 60 'hl.monitor({ output = "DSI-1" }) hl.monitor({ output = "DSI-1", mode = m })'
+refuses 60 $'hl.monitor({ output = "DSI-1",\n  mode = "1x1@1" })'
 # a comparison (mode == "a") in the catch-all is not its mode: Default writes nothing and succeeds
 template; sed -i 's/mode = "preferred", position/mode = "preferred", vrr = mode == "a", position/' "$ml"; cp "$ml" "$tmp/ml.before"
 grep -q 'mode == "a"' "$ml"
