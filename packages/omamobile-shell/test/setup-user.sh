@@ -57,12 +57,12 @@ printf '[Desktop Entry]\nType=Application\nName=Papers\nExec=papers\n' >"$A/org.
 
 # The board, from a fake device tree so the host's own doesn't matter: the
 # Pixel 7 Pro by default, the Pixel 9a where a test asks for it
-for b in gs201-cheetah:gs201 zumapro-tegu:zumapro; do
+for b in gs201-cheetah:gs201 zumapro-tegu:zumapro zuma-husky:zuma; do
   mkdir -p "$t/dt-${b%%:*}"; printf 'google,%s\0google,%s\0' "${b%%:*}" "${b#*:}" >"$t/dt-${b%%:*}/compatible"
 done
 # The panel's modes, from a fake /sys/class/drm: the 7 Pro's by default, the
 # 9a's, a 1080x2400 panel, and none at all
-for p in 1440x3120 1080x2424 1080x2400; do
+for p in 1440x3120 1080x2424 1080x2400 1344x2992; do
   mkdir -p "$t/drm-$p/card2-DSI-1" "$t/drm-$p/card2-DP-1"
   printf '%s\n%s\n' "$p" "${p%x*}x$((${p#*x} / 2))" >"$t/drm-$p/card2-DSI-1/modes"
   echo 3840x2160 >"$t/drm-$p/card2-DP-1/modes"   # an external display isn't the panel
@@ -349,6 +349,28 @@ grep -cx 'local omarchy_monitor_scale = 8 / 3' "$h9/.config/hypr/monitors.lua" >
 grep -cx 'local omarchy_gdk_scale = 2' "$h9/.config/hypr/monitors.lua" >/dev/null || fail "the 9a's GDK_SCALE step is skipped"
 grep -cx -- --force-device-scale-factor=0.70 "$h9/.config/grok-bot-flags.conf" >/dev/null || fail "Grok Bot's factor on the 9a (405 px) is 0.70"
 pass "the Pixel 9a's scale: 8 / 3, GDK_SCALE left at 2, Grok Bot at 0.70"
+
+# The Pixel 8 Pro: a new user gets 3.2 (420x935 logical; Hyprland refuses 3
+# on that panel), GDK_SCALE 3 with it, and Grok Bot 0.72 (420 px)
+h8=$t/husky; mkdir -p "$h8/.config/hypr" "$h8/.config/omarchy/extensions"
+cp "$H"/.config/hypr/{looknfeel,autostart}.lua "$h8/.config/hypr/"
+printf 'local omarchy_gdk_scale = 2\nlocal omarchy_monitor_scale = "auto"\n' >"$h8/.config/hypr/monitors.lua"
+RUN_HOME=$h8 RUN_DT=$t/dt-zuma-husky RUN_DRM=$t/drm-1344x2992 run
+grep -cx 'local omarchy_monitor_scale = 3.2' "$h8/.config/hypr/monitors.lua" >/dev/null || fail "the 8 Pro's monitor scale is 3.2"
+grep -cx 'local omarchy_gdk_scale = 3' "$h8/.config/hypr/monitors.lua" >/dev/null || fail "the 8 Pro's GDK_SCALE is 3"
+grep -cx -- --force-device-scale-factor=0.72 "$h8/.config/grok-bot-flags.conf" >/dev/null || fail "Grok Bot's factor on the 8 Pro (420 px) is 0.72"
+# An 8 Pro already seeded at 3 moves to 3.2 once; a user's own 2 stays
+for c in 3:3.2 2:2; do
+  hx=$t/husky-old-${c%%:*}; mkdir -p "$hx/.config/hypr" "$hx/.config/omarchy/extensions" "$hx/.local/state/omarchy/done"
+  cp "$H"/.config/hypr/{looknfeel,autostart}.lua "$hx/.config/hypr/"
+  printf 'local omarchy_gdk_scale = 3\nlocal omarchy_monitor_scale = %s\n' "${c%%:*}" >"$hx/.config/hypr/monitors.lua"
+  touch "$hx/.local/state/omarchy/done/"{omamobile-monitor-scale,omamobile-gdk-scale}
+  RUN_HOME=$hx RUN_DT=$t/dt-zuma-husky RUN_DRM=$t/drm-1344x2992 run
+  grep -cx "local omarchy_monitor_scale = ${c#*:}" "$hx/.config/hypr/monitors.lua" >/dev/null || fail "an 8 Pro at ${c%%:*} ends at ${c#*:}"
+done
+# ...and the 7 Pro's 3 is left alone
+grep -cx 'local omarchy_monitor_scale = 3' "$H/.config/hypr/monitors.lua" >/dev/null || fail "the 7 Pro stays at 3"
+pass "the Pixel 8 Pro's scale: 3.2, an old 3 migrated once, GDK_SCALE 3, Grok Bot at 0.72"
 
 # Grok Bot's factor follows the panel: 0.62 for a 1080 px panel at scale 3
 # (360 px); no geometry defers only scale, keeping Chromium's other defaults
