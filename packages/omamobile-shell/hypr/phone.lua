@@ -133,82 +133,18 @@ o.bind("XF86AudioRaiseVolume", "Volume up released", "omamobile-keys volume-up-r
 -- onboarding that Omarchy's installer does on a computer.
 o.launch_on_start("omamobile-onboarding --nudge")
 
--- The refresh rate chosen in Settings (omamobile-settings' display.sh apply),
--- applied at each session start and again after every config reload: the rate
--- is an eval'd monitor rule, which a reload (the shell package's upgrade hook
--- runs one) drops, and the panel would fall back to Hyprland's own pick (120).
--- With no saved rate, or one the panel no longer lists, it uses the device
--- default (/usr/share/omamobile/refresh-rate-default, husky: 60) if the panel
--- lists it, else does nothing at all; the script may also be absent without the
--- Settings app (omamobile-apps, a dependency of this package, pulls it in).
--- apply only evals a monitor rule, so it cannot loop on reload; it sends
--- nothing when the panel already runs the rate, takes a lock (session start
--- and the first reload may both run it), waits up to 5 s for the monitor and
--- reads the rate back. With the screen off Hyprland ignores the rule, so apply
--- fails then (logged); the config rule below keeps the rate across a reload.
-local apply_rate = o.launch("bash -c 'f=/usr/lib/omamobile-settings/backends/display.sh; [ -r \"$f\" ] || exit 0; "
-  .. "out=$(bash \"$f\" apply 2>&1) || logger -t omamobile-display \"apply failed: $out\"; exit 0'")
-hl.on("hyprland.start", function() hl.exec_cmd(apply_rate) end)
-hl.on("config.reloaded", function() hl.exec_cmd(apply_rate) end)
-
--- The same rate as a rule of this config, so the rule Hyprland keeps is the
--- chosen one. A reload clears every rule, the eval'd one too, and applies the
--- config's rules at once, also with the screen off; apply then refuses (the
--- screen is off) and nothing put the rate back when the screen came on, so a
--- reload during a screen off left the panel at 120 Hz (seen on the 8 Pro with
--- the device default). Built from the monitor as it is now (its own mode token,
--- position, scale and transform, so a reload does not turn the screen back),
--- only when the saved rate or else the device default is one the panel lists;
--- with neither, no rule is added and Hyprland's own rule stays, as before. At
--- the very first load there are no monitors yet: the apply above covers that.
--- The rate file rule is the one display.sh (read_rate) and autorotate.py keep.
--- The rule carries the live scale too, so a scale edited in monitors.lua does
--- not take effect on a reload while this rule is added (one reason to move the
--- rate into monitors.lua itself, as Derek suggests).
--- OMAMOBILE_RATE_DEFAULT_FILE redirects the device default, for the tests only.
-local function read_rate(path)
-  local f = io.open(path, "rb")
-  if not f then return nil end
-  local s = f:read("a") or ""
-  f:close()
-  s = s:gsub("\n$", "", 1)
-  return s:match("^[1-9]%d?%d?$") and tonumber(s) or nil
-end
-local function rate_rule()
-  if type(hl.get_monitors) ~= "function" or type(hl.monitor) ~= "function" then return end
-  local mons = hl.get_monitors() or {}
-  local mon
-  for _, m in ipairs(mons) do
-    if type(m.name) == "string" and (m.name:match("^DSI%-") or m.name:match("^eDP%-")) then mon = m; break end
-  end
-  if not mon and #mons == 1 then mon = mons[1] end
-  if not mon or type(mon.name) ~= "string" or not mon.name:match("^[%w_.-]+$") then return end
-  -- width and height are the pixel size, as available_modes are; mon.mode is the logical size (divided by the
-  -- scale), never used here. Either orientation, as hyprctl may report the size turned.
-  local function token(want)
-    for _, wh in ipairs({ { mon.width, mon.height }, { mon.height, mon.width } }) do
-      for _, md in ipairs(mon.available_modes or {}) do
-        if md.width == wh[1] and md.height == wh[2] and math.floor(md.refresh_rate + 0.5) == want then
-          return string.format("%dx%d@%.3f", md.width, md.height, md.refresh_rate)
-        end
-      end
-    end
-  end
-  local mode
-  for _, path in ipairs({ (os.getenv("HOME") or "") .. "/.config/omamobile/refresh-rate",
-                          os.getenv("OMAMOBILE_RATE_DEFAULT_FILE") or "/usr/share/omamobile/refresh-rate-default" }) do
-    local want = read_rate(path)
-    mode = want and token(want)
-    if mode then break end
-  end
-  if not mode then return end
-  hl.monitor({ output = mon.name, mode = mode, position = string.format("%dx%d", mon.x or 0, mon.y or 0),
-               scale = mon.scale, transform = mon.transform })
-  -- a reload also puts the touch transform back to 0: keep it with the screen, the pair auto-rotate sends
-  hl.config({ input = { touchdevice = { transform = mon.transform, output = mon.name } } })
-end
-local rate_ok, rate_err = pcall(rate_rule)
-if not rate_ok then print("omamobile: refresh rate rule: " .. tostring(rate_err)) end
+-- The refresh rate lives in Omarchy's ~/.config/hypr/monitors.lua, as the
+-- mode of the panel's monitor rule (Settings > Display writes it), so every
+-- config load and reload applies it and nothing here re-applies it. At a
+-- session start omamobile-settings' display.sh seed runs once per user: it
+-- moves a rate kept by earlier test builds in ~/.config/omamobile/refresh-rate
+-- into monitors.lua, or writes the device default there
+-- (/usr/share/omamobile/refresh-rate-default, husky: 60) when the panel lists
+-- it, and sets it live. After its first success it only checks its mark. The
+-- script may be absent without the Settings app; a failure is logged.
+local seed_rate = o.launch("bash -c 'f=/usr/lib/omamobile-settings/backends/display.sh; [ -r \"$f\" ] || exit 0; "
+  .. "out=$(bash \"$f\" seed 2>&1) || logger -t omamobile-display \"seed failed: $out\"; exit 0'")
+hl.on("hyprland.start", function() hl.exec_cmd(seed_rate) end)
 
 -- The screensaver turns the on-screen keyboard off while it runs and back on
 -- when it exits (patches/omarchy/0006). A session restart, a reboot or the
