@@ -179,10 +179,12 @@ rm -f "$rf"; eq "$(rreal set refresh 60)" '{"error":"the screen did not take the
 [[ ! -e $rf ]] || { echo "FAIL: a rate that did not take was saved" >&2; exit 1; }
 echo 120 > "$rf"; eq "$(rreal set refresh preferred)" '{"error":"the screen did not take the rate","brightness":50,"refresh":120,"rates":[60,120],"saved":120,"default":60}'
 eq "$(cat "$rf")" 120
-# the eval that did not take was sent twice, the second time nudged; never a third
-[[ $(grep -c 'mode = "1344x2992@60.001"' "$TLOG/evals") -ge 1 ]] || { echo "FAIL: no nudged retry" >&2; exit 1; }
+# an eval that does not take is sent exactly twice, the second time nudged; never a third
+: > "$TLOG/evals"; echo 60 > "$rf"; rreal apply >/dev/null
+eq "$(grep -c eval "$TLOG/evals") $(grep -c '@60.001' "$TLOG/evals")" "2 1"
 rm -f "$TLOG/stuck"; touch "$TLOG/samerule"; echo 120 > "$TLOG/rate"; : > "$TLOG/evals"; echo 60 > "$rf"
-# Hyprland holding the 60 rule while the panel runs 120 (seen on the 8 Pro): the nudged rule puts 60 back
+# Hyprland holding the 60 rule while the panel runs 120 (which fits the 8 Pro's session-start log): the nudged rule
+# puts 60 back
 eq "$(rreal apply)" '{"brightness":50,"refresh":60,"rates":[60,120],"saved":60,"default":60}'
 eq "$(grep -c eval "$TLOG/evals") $(grep -c '@60.001' "$TLOG/evals")" "2 1"
 rm -f "$TLOG/samerule" "$rf"; touch "$TLOG/stuck"; echo 120 > "$rf"
