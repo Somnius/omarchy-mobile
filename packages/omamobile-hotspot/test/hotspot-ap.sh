@@ -294,6 +294,7 @@ grep -c 'iifname "ap0" oifname != "wg0" drop' "$st/nft.omamobile_hotspot_vpn" >/
 grep -c 'oifname "wg0" ip saddr 10.42.0.0/24 masquerade' "$st/nft.omamobile_hotspot_vpn" >/dev/null || { echo "FAIL: no masquerade on wg0" >&2; exit 1; }
 grep -c '^ip route replace default dev wg0 metric 0 table 7342' "$st/log" >/dev/null || { echo "FAIL: not steered into wg0" >&2; exit 1; }
 (( $(grep -c 'dnat' "$st/nft.omamobile_hotspot_vpn" || true) == 0 )) || { echo "FAIL: DNAT without a known VPN DNS" >&2; exit 1; }
+grep -c 'iifname "ap0" meta l4proto { tcp, udp } th dport 53 drop' "$st/nft.omamobile_hotspot_vpn" >/dev/null || { echo "FAIL: client DNS answered by the phone with a VPN whose DNS is unknown" >&2; exit 1; }
 eq "$(cat "$tmp/sysctl/wg0/forwarding")" 1
 ap down >/dev/null
 eq "$(cat "$tmp/sysctl/wg0/forwarding")" 0
