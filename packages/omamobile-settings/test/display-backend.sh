@@ -174,6 +174,26 @@ done
 # a rate is not added as a second rule beside one it does not understand
 refuses 60 'hl.monitor({' '  output = "DSI-1",' '  mode = "x" })'
 refuses 60 "hl.monitor({ output = 'DSI-1', mode = m })"
+# a multi-line catch-all that pins another mode makes Default fail; a docked rule mirroring the panel does not
+refuses preferred 'hl.monitor({' '  output = "",' '  mode = "1344x2992@60.00" })'
+template; printf '%s\n' 'hl.monitor({' '  output = "HDMI-A-1",' '  mirror = "DSI-1" })' >> "$ml"; cp "$ml" "$tmp/ml.before"
+eq "$(run set refresh preferred)" '{"brightness":50,"refresh":120,"rates":[60,120],"saved":0,"default":0}'
+cmp -s "$ml" "$tmp/ml.before" || { echo "FAIL: Default wrote beside a mirror rule" >&2; exit 1; }
+run set refresh 60 >/dev/null
+eq "$(tail -n 1 "$ml")" 'hl.monitor({ output = "DSI-1", mode = "1344x2992@60.00", position = "auto", scale = omarchy_monitor_scale })'
+# a second call on the same line is never read or edited
+template; echo 'hl.monitor({ output = "DSI-1", scale = 3 }) hl.monitor({ output = "HDMI-A-1", mode = "1920x1080@60" })' >> "$ml"
+eq "$(run get)" '{"brightness":50,"refresh":120,"rates":[60,120],"saved":0,"default":0}'
+run set refresh 60 >/dev/null
+eq "$(tail -n 1 "$ml")" 'hl.monitor({ output = "DSI-1", mode = "1344x2992@60.00", scale = 3 }) hl.monitor({ output = "HDMI-A-1", mode = "1920x1080@60" })'
+# a panel rule or a pinned catch-all that is the second call on a line is seen: write and Default fail, adding nothing
+refuses 60 'hl.monitor({ output = "HDMI-A-1", mode = "1920x1080@60" }) hl.monitor({ output = "DSI-1", mode = "x" })'
+refuses preferred 'hl.monitor({ output = "HDMI-A-1" }) hl.monitor({ output = "", mode = "1344x2992@60.00" })'
+# a comparison (mode == "a") in the catch-all is not its mode: Default writes nothing and succeeds
+template; sed -i 's/mode = "preferred", position/mode = "preferred", vrr = mode == "a", position/' "$ml"; cp "$ml" "$tmp/ml.before"
+grep -q 'mode == "a"' "$ml"
+eq "$(run set refresh preferred)" '{"brightness":50,"refresh":120,"rates":[60,120],"saved":0,"default":0}'
+cmp -s "$ml" "$tmp/ml.before" || { echo "FAIL: Default wrote beside mode ==" >&2; exit 1; }
 # single-quoted strings: the name, the mode, and "--" or '"' inside them
 template; echo "hl.monitor({ output = 'DSI-1', mode = 'preferred', label = 'a--b', note = 'say \"hi' })" >> "$ml"
 run set refresh 60 >/dev/null
