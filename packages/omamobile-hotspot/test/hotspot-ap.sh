@@ -302,6 +302,13 @@ eq "$(cat "$tmp/sysctl/wg0/forwarding")" 0
 touch "$st/wgdns"; rm -f "$st"/nft.*; echo 0 > "$st/upstart"; ap run >/dev/null
 grep -c 'iifname "ap0" meta l4proto { tcp, udp } th dport 53 dnat ip to 10.2.0.1' "$st/nft.omamobile_hotspot_vpn" >/dev/null || { echo "FAIL: no DNS DNAT to the VPN DNS" >&2; exit 1; }
 grep -c 'iifname "ap0" meta l4proto { tcp, udp } th dport 53 drop' "$st/nft.omamobile_hotspot_vpn" >/dev/null || { echo "FAIL: DNS to the phone open while the tunnel's DNS is used" >&2; exit 1; }
+# NM forgets the VPN's DNS within one run: the next poll drops the DNAT and keeps the DNS drop
+touch "$st/wgdns"; rm -f "$st"/nft.*; echo -6 > "$st/upstart"; ( sleep 0.35; rm -f "$st/wgdns" ) &
+o=$(ap run 2>&1); wait
+[[ $o == *"wg0 only, DNS to 10.2.0.1"* && $o == *"no DNS (the VPN's DNS server isn't known)"* ]] || { echo "FAIL: the DNS change within a run is not logged" >&2; exit 1; }
+(( $(grep -c 'dnat' "$st/nft.omamobile_hotspot_vpn" || true) == 0 )) || { echo "FAIL: DNAT kept after the VPN DNS went" >&2; exit 1; }
+grep -c 'iifname "ap0" meta l4proto { tcp, udp } th dport 53 drop' "$st/nft.omamobile_hotspot_vpn" >/dev/null || { echo "FAIL: DNS drop gone after the VPN DNS went" >&2; exit 1; }
+echo 0 > "$st/upstart"
 ap down >/dev/null; rm -f "$st/wgdns"
 # nft refuses: no hotspot without its kill switch
 touch "$st/nftfail"; : > "$st/log"

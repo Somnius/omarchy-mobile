@@ -327,7 +327,7 @@ vpn_sync() {
   [[ -n $v ]] && fwd_on "$v"
   sig="$v $net $dns"
   if [[ $(cat "$RUN/vpn-state" 2>/dev/null) != "$sig" ]]; then
-    if [[ -n $v ]]; then log "share VPN: clients go through $v only"; else log "share VPN: no VPN up, clients have no internet"; fi
+    if [[ -n $v ]]; then log "share VPN: clients go through $v only${dns:+, DNS to $dns}${dns:-; no DNS (the VPN's DNS server isn't known)}"; else log "share VPN: no VPN up, clients have no internet"; fi
   fi
   printf '%s\n' "$sig" > "$RUN/vpn-state"; printf '%s\n' "$v" > "$RUN/vpn-if"
   return 0
