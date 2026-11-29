@@ -9,29 +9,20 @@
 #                                  panel lists it, 0 for none)
 #   display.sh set brightness N    N is 10, 25, 50, 75 or 100 (never below 10, so the screen cannot go black)
 #   display.sh set refresh N       N must be one of the rates the monitor lists at its current size
-#   display.sh set refresh preferred   forget the choice and go back to the device default (below), else the
-#                                  panel's preferred mode
-#   display.sh apply               apply the saved choice at a session start, else the device default; with neither
-#                                  valid and listed it does nothing at all (no eval), so Hyprland's own rule stays.
-#                                  It waits up to 5 s for the monitor at a session start, sends nothing when the
-#                                  panel already runs the wanted rate, and reads the rate back: with the screen off
-#                                  (DPMS) Hyprland ignores a monitor rule and still exits 0, so apply then sends
-#                                  nothing and fails; omamobile-shell's phone.lua also keeps the rate as a monitor rule of
-#                                  the config, so a reload (screen on or off) keeps it, and the screen comes back on
-#                                  at the rate it had.
-#                                  apply and set refresh take a lock, so two applies (session start and the first
-#                                  config reload) never interleave.
+#   display.sh set refresh preferred   go back to the device default (below), else the panel's preferred mode
+#   display.sh seed                once per user at a session start (phone.lua): moves a choice from the old rate file (earlier test builds)
+#                                  into monitors.lua, else writes the device default there (see seed below)
+# The choice lives in one place, Omarchy's ~/.config/hypr/monitors.lua: the mode of the panel's own monitor rule
+# (see mlua). Hyprland applies it at every config load, so a reload keeps it with nothing re-applied. A set is also
+# sent live with `hyprctl eval` (no reload, which would undo a turn) and read back: with the screen off (DPMS)
+# Hyprland ignores a monitor rule and still exits 0, and a rate that does not take is not saved. set refresh takes a
+# lock, so two changes never interleave.
 # The device default is a bare number in /usr/share/omamobile/refresh-rate-default, shipped by a device package that
-# wants a rate other than Hyprland's pick (husky: 60, as its panel scans out every frame at 120 even when idle).
-# It is used only while the user has no saved choice and only when the panel lists it; "saved" stays 0 then.
-# Every answer to get and set carries "saved" and "default" (0 for none). The rates are the monitor's own availableModes at its current width and height. The choice is saved as a bare number
-# in ~/.config/omamobile/refresh-rate (a fixed path: the
-# auto-rotate user service may not see a session-only XDG_CONFIG_HOME), which `apply` and omamobile-sensors' auto-rotate read (the
-# shell's phone.lua reads it too and adds the rate as a monitor rule of the config at each load, and runs `apply` at
-# session start and after every config reload). A saved rate the panel no longer lists is ignored: the device default
-# if listed, else the monitor is left as Hyprland set it, so the screen cannot go black. The monitor is the
-# built-in panel (DSI-* or eDP-*), else the only one, else the focused one. Without a monitor the brightness
-# still works and "refresh" reads -1 with no rates.
+# wants a rate other than Hyprland's pick (husky: 60, as its panel scans out every frame at 120 even when idle);
+# seed writes it, and Default goes back to it, only when the panel lists it. "saved" is 0 while monitors.lua holds
+# the default (or nothing the panel lists). The rates are the monitor's own availableModes at its current width and
+# height. The monitor is the built-in panel (DSI-* or eDP-*), else the only one, else the focused one. Without a
+# monitor the brightness still works and "refresh" reads -1 with no rates.
 # The test runs a copy of this script with `fake` set to a file holding the brightness (a number) and the monitor
 # JSON (two lines): no tool is run then. Nothing in the environment sets it.
 set -euo pipefail
@@ -106,15 +97,15 @@ read_all() {
     name=""; refresh=-1; rates=""; tokens=""
   fi
 }
-rate_file=$HOME/.config/omamobile/refresh-rate
+rate_file=$HOME/.config/omamobile/refresh-rate  # earlier test builds kept the choice here; seed moves it into monitors.lua
 default_file=/usr/share/omamobile/refresh-rate-default
+monitors_lua=$HOME/.config/hypr/monitors.lua
+seeded=$HOME/.local/state/omamobile/refresh-rate-seeded
 # apply_mode WHEN: WHEN is a listed rate or "preferred"; sets this monitor's mode and keeps its other fields
 apply_mode() {
-  local mode=preferred res t
+  local mode=preferred res
   if [[ $1 != preferred ]]; then
-    # the exact mode token the panel lists (its own orientation and decimals), never a rebuilt one
-    for t in ${tokens//,/ }; do [[ ${t%%=*} == "$1" ]] && mode=${t#*=}; done
-    [[ $mode != preferred ]] || return 1
+    mode=$(token "$1") || return 1
     # nudged: the same mode with its rate 0.001 Hz up, see apply_rate
     [[ ${2:-} != nudged ]] || mode=${mode%@*}@$(awk -v h="${mode#*@}" 'BEGIN { printf "%.3f", h + 0.001 }')
   fi
@@ -122,8 +113,14 @@ apply_mode() {
     || return 1
   [[ ${res,,} != *error* ]]
 }
+# the exact mode token the panel lists for rate $1 (its own orientation and decimals), never a rebuilt one
+token() {
+  local t
+  for t in ${tokens//,/ }; do [[ ${t%%=*} == "$1" ]] && { echo "${t#*=}"; return 0; }; done
+  return 1
+}
 # a rate file holds exactly one bare number (1 to 3 digits, no leading zero) and at most one trailing newline, nothing
-# else; omamobile-sensors' autorotate.py (_read_rate) accepts exactly the same
+# else
 read_rate() {
   local r
   [[ -r $1 ]] || return 0
@@ -131,17 +128,79 @@ read_rate() {
   r=${r%x}; r=${r%$'\n'}
   [[ $r =~ ^[1-9][0-9]{0,2}$ ]] && echo "$r" || true
 }
-saved_rate() { read_rate "$rate_file"; }
 # the device default, only when the panel lists it at its current size
 default_rate() { local d; d=$(read_rate "$default_file"); [[ -n $d && ,$rates, == *",$d,"* ]] && echo "$d" || true; }
-# the answer: "saved" is the choice kept in the file (0 for none, or one the panel does not list), "default" the
-# device default when listed (0 for none)
+# monitors.lua, Omarchy's own monitor config, holds the rate as the mode of the panel's monitor rule: the first line
+# that is not a comment and reads hl.monitor({ ... output = "<panel>" ... }) on one line (the form Omarchy's
+# clamshell script reads too). "mlua read" prints that rule's mode ("" without one); "mlua write MODE" sets it,
+# changing only the mode's value and keeping the rest of the line, or adds one line for the panel at the end (scale =
+# omarchy_monitor_scale when the file defines that, so the scale stays in one place; else the live scale). The
+# catch-all rule (output = "") is never given a mode: it also covers a docked monitor. A link (a dotfile setup) or a
+# missing file is never written: write fails then. The write goes to a file next to it, renamed over it.
+mlua() {
+  /usr/bin/python3 -I -c '
+import os, re, sys, tempfile
+verb, path, name, mode, scale = sys.argv[1:6]
+rule = re.compile(r"^\s*hl\.monitor\(\{.*output\s*=\s*\"" + re.escape(name) + "\"")
+key = re.compile(r"([{,;\s]mode\s*=\s*\")([^\"]*)(\")")
+try:
+    with open(path, encoding="utf-8") as f:
+        lines = f.read().split("\n")
+except (OSError, UnicodeDecodeError):
+    sys.exit(0 if verb == "read" else 1)
+at = next((i for i, l in enumerate(lines) if rule.match(l)), None)
+if verb == "read":
+    m = key.search(lines[at]) if at is not None else None
+    print(m.group(2) if m else "")
+    sys.exit(0)
+if os.path.islink(path) or not re.fullmatch(r"preferred|[0-9]{1,5}x[0-9]{1,5}@[0-9]{1,4}(\.[0-9]{1,6})?", mode):
+    sys.exit(1)
+if at is not None and key.search(lines[at]):
+    lines[at] = key.sub(lambda m: m.group(1) + mode + m.group(3), lines[at], count=1)
+elif at is not None:
+    lines[at] = re.sub(r"(output\s*=\s*\"" + re.escape(name) + "\")", lambda m: m.group(1) + ", mode = \"" + mode + "\"",
+                       lines[at], count=1)
+else:
+    has = any(re.match(r"^\s*local\s+omarchy_monitor_scale\s*=", l) for l in lines)
+    while lines and lines[-1] == "":
+        lines.pop()
+    lines += ["", "-- Omamobile: the panel refresh rate, set in Settings > Display (the mode)",
+              "hl.monitor({ output = \"%s\", mode = \"%s\", position = \"auto\", scale = %s })"
+              % (name, mode, "omarchy_monitor_scale" if has else scale), ""]
+fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".monitors.lua.")
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+    os.chmod(tmp, os.stat(path).st_mode & 0o7777)
+    os.replace(tmp, path)
+except OSError:
+    os.unlink(tmp)
+    sys.exit(1)
+' "$1" "$monitors_lua" "$name" "${2:-}" "$scale"
+}
+# the rate monitors.lua keeps for the panel, when it is one the panel lists at its current size (else nothing)
+config_rate() {
+  local m r
+  [[ -n $name ]] || return 0
+  m=$(mlua read) || return 0
+  [[ $m =~ ^[0-9]+x[0-9]+@([0-9]+(\.[0-9]+)?)$ ]] || return 0
+  r=$(awk -v h="${BASH_REMATCH[1]}" 'BEGIN { printf "%d", h + 0.5 }')
+  [[ ,$rates, == *",$r,"* ]] && echo "$r" || true
+}
+# keep rate $1 (or "preferred") in monitors.lua
+save_rate() {
+  local mode=preferred
+  if [[ $1 != preferred ]]; then mode=$(token "$1") || return 1; fi
+  mlua write "$mode"
+}
+# the answer: "saved" is the rate monitors.lua keeps for the panel (0 for none, for one the panel does not list, and
+# for the device default itself, so the page marks Default), "default" the device default when listed (0 for none)
 out_saved() {
-  local s d; s=$(saved_rate); d=$(default_rate)
-  [[ -n $s && ,$rates, == *",$s,"* ]] || s=0
+  local s d; s=$(config_rate); d=$(default_rate)
+  [[ -n $s && $s != "$d" ]] || s=0
   printf '{"brightness":%s,"refresh":%s,"rates":[%s],"saved":%s,"default":%s}\n' "$bright" "$refresh" "$rates" "$s" "${d:-0}"
 }
-# one refresh change at a time: session start and the first config reload can both run apply
+# one refresh change at a time: a tap in Settings and the session start's seed
 lock() {
   local f=${XDG_RUNTIME_DIR:-$HOME/.cache}/omamobile-display.lock
   mkdir -p -- "${f%/*}" && exec 9>"$f" && flock -w 15 9 || fail "another refresh change is running"
@@ -180,8 +239,8 @@ fail_took() {
 }
 # an error that still carries brightness, refresh, rates, saved and default
 fail_state() {
-  local s d; s=$(saved_rate); d=$(default_rate)
-  [[ -n $s && ,$rates, == *",$s,"* ]] || s=0
+  local s d; s=$(config_rate); d=$(default_rate)
+  [[ -n $s && $s != "$d" ]] || s=0
   printf '{"error":"%s","brightness":%s,"refresh":%s,"rates":[%s],"saved":%s,"default":%s}\n' "$1" "$bright" "$refresh" "$rates" "$s" "${d:-0}"
   exit 2
 }
@@ -197,15 +256,19 @@ set)
       if [[ -z $fake ]]; then set_brightness "$value" || fail "could not set the brightness"; fi
       bright=$value ;;
     refresh)
-      # the file changes only after the panel reports the new rate, so the page and the file never disagree; the
-      # monitor is read again right before the eval, so a turn by auto-rotate since read_all is not undone (one
-      # landing between that read and the eval still is)
+      # set live (the transform kept, so a turned screen stays turned; no config reload, which would turn it back)
+      # and then kept in monitors.lua, which the next reload and boot apply. monitors.lua changes only after the
+      # panel reports the new rate, so the page and the file never disagree; the monitor is read again right before
+      # the eval, so a turn by auto-rotate since read_all is not undone (one landing between that read and the eval
+      # still is)
       if [[ $value == preferred ]]; then
         [[ -n $name ]] || fail "cannot read the monitor"
         if [[ -z $fake ]]; then
           lock
           readmon || fail "cannot read the monitor"
-          def=$(default_rate)
+        fi
+        def=$(default_rate)
+        if [[ -z $fake ]]; then
           # with a device default the rate is confirmed; without one Hyprland picks its preferred mode, which this
           # script cannot name, so the answer only reports the rate read after a pause, confirming nothing
           if [[ -n $def ]]; then apply_rate "$def" || fail_took $?
@@ -214,9 +277,9 @@ set)
             sleep 1; readmon || fail "cannot read the monitor"
           fi
         else
-          def=$(default_rate); [[ -z $def ]] || refresh=$def
+          [[ -z $def ]] || refresh=$def
         fi
-        rm -f -- "$rate_file" || fail_state "could not forget the choice"
+        save_rate "${def:-preferred}" || fail_state "could not save the choice in monitors.lua"
         out_saved; exit 0
       fi
       [[ $value =~ ^[1-9][0-9]{0,2}$ ]] || fail "bad value"
@@ -229,13 +292,19 @@ set)
       else
         refresh=$value
       fi
-      mkdir -p -- "${rate_file%/*}" && printf '%s\n' "$value" > "$rate_file" || fail_state "could not save the choice" ;;
+      save_rate "$value" || fail_state "could not save the choice in monitors.lua" ;;
     *) fail "unknown key" ;;
   esac
   out_saved ;;
-apply)
-  # a phone with no readable backlight still gets its refresh rate back
+seed)
+  # once per user, at the first session start with this version (omamobile-shell's phone.lua runs it at
+  # hyprland.start): a choice kept by earlier test builds in ~/.config/omamobile/refresh-rate moves into monitors.lua
+  # and that file goes; with none, the device default (husky: 60) is written there. Only a rate the panel lists,
+  # and only when monitors.lua has no mode of its own for the panel yet (a user's own line wins); then it is set
+  # live too, as the config was loaded before this wrote it. It is done (the mark written) only once monitors.lua
+  # holds the rate or nothing needed writing, so a session start with no monitor yet tries again next time.
   bright=$(get_brightness) || bright=-1
+  [[ ! -e $seeded ]] || { echo '{"seeded":"before"}'; exit 0; }
   [[ -n $fake ]] || lock
   # at a session start the monitor may not be readable yet: up to 10 tries, 0.5 s apart
   for try in 1 2 3 4 5 6 7 8 9 10; do
@@ -245,23 +314,18 @@ apply)
     sleep 0.5
   done
   [[ -n $name ]] || fail "cannot read the monitor"
-  want=$(saved_rate)
-  # nothing is applied unless the panel lists the rate right now: the saved choice, else the device default; with
-  # neither (or a stale one) the monitor stays exactly as Hyprland's own rule set it, and a stale file is never
-  # turned into a rule
+  want=$(read_rate "$rate_file")
   [[ -n $want && ,$rates, == *",$want,"* ]] || want=$(default_rate)
-  [[ -n $want ]] || { out_saved; exit 0; }
-  # already there (a second apply, or a reload that kept it): nothing is sent
-  [[ $refresh != "$want" ]] || { out_saved; exit 0; }
-  if [[ -z $fake ]]; then
-    # Hyprland ignores the rule while the screen is off (and still exits 0): nothing is sent, and the failure says so
-    [[ $dpms == 1 ]] || fail "the screen is off; the config rule keeps the rate, or tap it in Settings"
-    # the transform is read again right before the eval: auto-rotate may turn the screen after the first read, and
-    # the eval would turn it back; the gap left is this one read (a hyprctl call and a python start) and the eval
-    readmon || fail "cannot read the monitor"
-    apply_rate "$want" || fail_took $?
-  else refresh=$want; fi
+  have=$(mlua read)
+  if [[ -n $want && ( -z $have || $have == preferred ) ]]; then
+    save_rate "$want" || fail "could not write monitors.lua"
+    if [[ -z $fake ]]; then
+      if [[ $refresh != "$want" && $dpms == 1 ]]; then apply_rate "$want" || true; fi
+    else refresh=$want; fi
+  fi
+  rm -f -- "$rate_file"
+  mkdir -p -- "${seeded%/*}" && : > "$seeded" || fail "could not write the mark"
   out_saved ;;
 *)
-  fail "usage: get|set|apply" ;;
+  fail "usage: get|set|seed" ;;
 esac
