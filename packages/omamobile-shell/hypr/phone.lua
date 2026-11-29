@@ -174,7 +174,9 @@ local function read_rate(path)
   s = s:gsub("\n$", "", 1)
   return s:match("^[1-9]%d?%d?$") and tonumber(s) or nil
 end
-local function rate_rule()
+-- The built-in panel and the mode token the rule wants (the saved rate, else the device default, as the panel
+-- lists it), with that rate; nil when there is no such panel or no listed rate.
+local function rate_target()
   if type(hl.get_monitors) ~= "function" or type(hl.monitor) ~= "function" then return end
   local mons = hl.get_monitors() or {}
   local mon
@@ -194,13 +196,15 @@ local function rate_rule()
       end
     end
   end
-  local mode
   for _, path in ipairs({ (os.getenv("HOME") or "") .. "/.config/omamobile/refresh-rate",
                           os.getenv("OMAMOBILE_RATE_DEFAULT_FILE") or "/usr/share/omamobile/refresh-rate-default" }) do
     local want = read_rate(path)
-    mode = want and token(want)
-    if mode then break end
+    local mode = want and token(want)
+    if mode then return mon, mode, want end
   end
+end
+local function rate_rule()
+  local mon, mode = rate_target()
   if not mode then return end
   hl.monitor({ output = mon.name, mode = mode, position = string.format("%dx%d", mon.x or 0, mon.y or 0),
                scale = mon.scale, transform = mon.transform })
@@ -209,6 +213,20 @@ local function rate_rule()
 end
 local rate_ok, rate_err = pcall(rate_rule)
 if not rate_ok then print("omamobile: refresh rate rule: " .. tostring(rate_err)) end
+
+-- Back to the chosen rate whenever Hyprland re-applies a monitor rule with another one. After a screen wake the
+-- panel came back at 120 Hz (hyprctl and the kernel both said so) with the device default at 60, until unlock
+-- made auto-rotate send the mode again. Hyprland 0.57 has no Lua event for DPMS (the list in
+-- src/config/lua/LuaEventHandler.cpp), but a rule reload (MonitorRuleManager::ensureMonitorStatus) and an output's
+-- request to set its state again (CMonitor::onConnect's state listener) arrange the layout after they apply a rule,
+-- which fires monitor.layout_changed. Which path the wake takes is not known yet (the phone's Hyprland log is off). apply sends nothing when the panel already runs the rate, and is not
+-- started at all while it does or while the screen is off, so this does not loop on the layout change its own
+-- rule causes.
+hl.on("monitor.layout_changed", function()
+  local ok, mon, mode, want = pcall(rate_target)
+  if not ok or not mode or mon.dpms_status == false or type(mon.refresh_rate) ~= "number" then return end
+  if math.floor(mon.refresh_rate + 0.5) ~= want then hl.exec_cmd(apply_rate) end
+end)
 
 -- The screensaver turns the on-screen keyboard off while it runs and back on
 -- when it exits (patches/omarchy/0006). A session restart, a reboot or the
