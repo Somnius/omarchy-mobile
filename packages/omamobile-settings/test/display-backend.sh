@@ -195,6 +195,14 @@ refuses 60 'hl.monitor({ output = "DSI-1" }) hl.monitor({ output = "DSI-1", mode
 refuses 60 $'hl.monitor({ output = "DSI-1",\n  mode = "1x1@1" })'
 refuses 60 'hl.monitor' '  ({ output = "DSI-1", mode = "9x9@9" })'
 refuses 60 'hl.monitor -- c' '({ output = "DSI-1" })'
+refuses 60 'hl.monitor' '{ output = "DSI-1", mode = "9x9@9" }'
+# hl.monitor at a line end that is not a call (an alias) does not block a write, nor Default with no panel rule
+template; printf '%s\n' 'local m = hl.monitor' 'hl.monitor({ output = "DSI-1", mode = "preferred", scale = 3 })' >> "$ml"
+run set refresh 60 >/dev/null
+eq "$(tail -n 1 "$ml")" 'hl.monitor({ output = "DSI-1", mode = "1344x2992@60.00", scale = 3 })'
+template; echo 'local m = hl.monitor' >> "$ml"; cp "$ml" "$tmp/ml.before"
+eq "$(run set refresh preferred)" '{"brightness":50,"refresh":120,"rates":[60,120],"saved":0,"default":0}'
+cmp -s "$ml" "$tmp/ml.before" || { echo "FAIL: Default with an alias wrote monitors.lua" >&2; exit 1; }
 # a comparison (mode == "a") in the catch-all is not its mode: Default writes nothing and succeeds
 template; sed -i 's/mode = "preferred", position/mode = "preferred", vrr = mode == "a", position/' "$ml"; cp "$ml" "$tmp/ml.before"
 grep -q 'mode == "a"' "$ml"
