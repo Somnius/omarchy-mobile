@@ -11,7 +11,7 @@ cat > "$T/bin/systemctl" <<'STUB'
 #!/bin/bash
 [[ $1 == --system ]] && shift
 case $1 in
-  is-enabled) [[ -e $S/enabled ]] ;;
+  is-enabled) [[ -e $S/hang ]] && exit 124; [[ -e $S/enabled ]] && echo enabled || { echo disabled; false; } ;;
   is-system-running) cat "$S/system" ;;
   list-jobs) cat "$S/job" 2>/dev/null; true ;;
   show) case "$3 $4" in
@@ -58,4 +58,16 @@ setup activating activating 0 starting; rm "$T/s/enabled"
 (( $(wrun) <= 1 )) || fail "unit not enabled: no wait"
 setup activating activating 0 starting; rmdir "$T/aoc"
 (( $(wrun) <= 1 )) || fail "no AoC node: no wait"
-echo "ok - speaker-cal-wait: waits for the stamp while the unit, its job or the AoC start is under way (cap); no wait when not enabled, no AoC, condition failed, unit failed, AoC failed, or done"
+setup deactivating active 123 starting "12 omamobile-husky-speaker-cal.service start running"; ( sleep 1.5; : > "$T/s/done" ) &
+w=$(wrun); wait; (( w >= 1 && w <= 2 )) || fail "deactivating (start timeout) with its job listed: waits for the stamp ($w s)"
+setup reloading active 123 starting; ( sleep 1.5; : > "$T/s/done" ) &
+w=$(wrun); wait; (( w >= 1 && w <= 2 )) || fail "reloading: waits for the stamp ($w s)"
+setup activating active 123 starting; : > "$T/s/hang"
+(( $(wrun) <= 1 )) || fail "systemctl is-enabled times out: no wait"
+grep -q 'is-enabled timed out or printed nothing' "$T/err" || fail "a timed-out is-enabled is logged"
+setup "" active 123 starting
+(( $(wrun) <= 1 )) || fail "systemctl show prints nothing: no wait"
+grep -q 'show timed out or printed nothing' "$T/err" || fail "an empty show is logged"
+setup activating active 123 starting; rm "$T/s/enabled"
+wrun >/dev/null; [[ ! -s $T/err ]] || fail "a unit that is simply not enabled logs nothing"
+echo "ok - speaker-cal-wait: waits for the stamp while the unit, its job or the AoC start is under way (cap); no wait when not enabled, no AoC, condition failed, unit failed, AoC failed, or done; deactivating with a job and reloading wait; a timed-out or empty systemctl is logged and does not wait"

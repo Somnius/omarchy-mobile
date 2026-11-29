@@ -4,13 +4,13 @@
 # after the AoC and the amplifiers are up and before the user's WirePlumber
 # opens the speaker PCM: the script writes /run/omamobile/speaker-cal.done
 # when it ends, and the package's wireplumber.service drop-in waits for that
-# stamp while the run can still come, at most 240 s. It is not ordered before
+# stamp while the run can still come, at most 260 s. It is not ordered before
 # user sessions, so the login does not wait for the AoC and the calibration.
 # After=alsa-restore.service orders it after that one service only; a restore
 # that udev starts by itself is not covered. A failure turns back on a Preload
 # Switch the script turned off, so the DSPs run on the tuning's default
 # calibration. If a run hangs, the next boot skips it (marker; see the
-# script); a hang costs the user's audio at most the 240 s wait, never the
+# script); a hang costs the user's audio at most the 260 s wait, never the
 # login. Requires= also means that a restart of omamobile-husky-aoc by hand
 # runs this again with the user's audio up: the script then reloads the
 # firmware under PipeWire, or refuses if a stream holds a DSP.
