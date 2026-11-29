@@ -115,6 +115,8 @@ apply_mode() {
     # the exact mode token the panel lists (its own orientation and decimals), never a rebuilt one
     for t in ${tokens//,/ }; do [[ ${t%%=*} == "$1" ]] && mode=${t#*=}; done
     [[ $mode != preferred ]] || return 1
+    # nudged: the same mode with its rate 0.001 Hz up, see apply_rate
+    [[ ${2:-} != nudged ]] || mode=${mode%@*}@$(awk -v h="${mode#*@}" 'BEGIN { printf "%.3f", h + 0.001 }')
   fi
   res=$(timeout 3 hyprctl eval "hl.monitor({ output = \"$name\", mode = \"$mode\", position = \"${x}x${y}\", scale = $scale, transform = $transform })" 2>&1) \
     || return 1
@@ -157,9 +159,24 @@ took() {
   done
   return 1
 }
+# apply_rate RATE: sets the listed RATE and checks that it took (took's codes; 3 when the eval failed). Hyprland
+# skips a rule equal to the one it holds as active (MonitorRuleManager::ensureMonitorStatus compares the rules, not
+# the mode the panel runs), so when the panel stays at another rate with the screen on, the rule goes once more with
+# the rate 0.001 Hz up: a different rule, which Hyprland does apply, and it still picks the listed mode closest to it.
+# One retry only, never a loop.
+apply_rate() {
+  local rc=0
+  apply_mode "$1" || return 3
+  took "$1" || rc=$?
+  [[ $rc == 1 ]] || return $rc
+  readmon || return 1
+  [[ $dpms == 1 ]] || return 2
+  apply_mode "$1" nudged || return 3
+  took "$1"
+}
 # took's failure as a message, with the state as now read, so the page stays in sync
 fail_took() {
-  case $1 in 2) fail_state "the screen turned off before the rate took" ;; *) fail_state "the screen did not take the rate" ;; esac
+  case $1 in 3) fail "the screen did not accept the change" ;; 2) fail_state "the screen turned off before the rate took" ;; *) fail_state "the screen did not take the rate" ;; esac
 }
 # an error that still carries brightness, refresh, rates, saved and default
 fail_state() {
@@ -189,11 +206,13 @@ set)
           lock
           readmon || fail "cannot read the monitor"
           def=$(default_rate)
-          apply_mode "${def:-preferred}" || fail "the screen did not accept the change"
           # with a device default the rate is confirmed; without one Hyprland picks its preferred mode, which this
           # script cannot name, so the answer only reports the rate read after a pause, confirming nothing
-          if [[ -n $def ]]; then took "$def" || fail_took $?
-          else sleep 1; readmon || fail "cannot read the monitor"; fi
+          if [[ -n $def ]]; then apply_rate "$def" || fail_took $?
+          else
+            apply_mode preferred || fail "the screen did not accept the change"
+            sleep 1; readmon || fail "cannot read the monitor"
+          fi
         else
           def=$(default_rate); [[ -z $def ]] || refresh=$def
         fi
@@ -206,8 +225,7 @@ set)
       if [[ -z $fake ]]; then
         lock
         readmon || fail "cannot read the monitor"
-        apply_mode "$value" || fail "the screen did not accept the change"
-        took "$value" || fail_took $?
+        apply_rate "$value" || fail_took $?
       else
         refresh=$value
       fi
@@ -241,8 +259,7 @@ apply)
     # the transform is read again right before the eval: auto-rotate may turn the screen after the first read, and
     # the eval would turn it back; the gap left is this one read (a hyprctl call and a python start) and the eval
     readmon || fail "cannot read the monitor"
-    apply_mode "$want" || fail "the screen did not accept the change"
-    took "$want" || fail_took $?
+    apply_rate "$want" || fail_took $?
   else refresh=$want; fi
   out_saved ;;
 *)

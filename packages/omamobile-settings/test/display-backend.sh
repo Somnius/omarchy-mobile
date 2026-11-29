@@ -86,7 +86,8 @@ cat > "$tmp/bin/hyprctl" <<'EOT'
 #!/bin/bash
 # the panel's state: $TLOG/rate (120 when absent), $TLOG/dpms (true when absent); $TLOG/fails makes that many
 # monitor reads fail first (a session start before the monitor is up); with $TLOG/stuck an eval exits 0 but changes
-# nothing, like Hyprland with the screen off
+# nothing, like Hyprland with the screen off; with $TLOG/samerule a plain token changes nothing (Hyprland skipping a rule
+# equal to the one it holds) while the nudged one (0.001 Hz up) takes
 if [[ $1 == monitors ]]; then
   if [[ -s $TLOG/fails ]]; then n=$(cat "$TLOG/fails"); echo $((n - 1)) > "$TLOG/fails"; ((n > 0)) && { echo 'not json'; exit 0; }; fi
   # a turned monitor: hyprctl reports the size swapped, the modes stay in the panel's orientation
@@ -94,10 +95,11 @@ if [[ $1 == monitors ]]; then
 else
   # a strict stub of ours (real Hyprland tries an unlisted mode as a custom one and falls back): it checks the token
   mode=$(sed -n 's/.*mode = "\([^"]*\)".*/\1/p' <<<"$2")
-  if [[ $mode == preferred || $mode == 1344x2992@120.00 || $mode == 1344x2992@60.00 ]]; then
+  if [[ $mode =~ ^(preferred|1344x2992@(120|60)\.(00|001))$ ]]; then
     echo "$*" >> "$TLOG/evals"; echo eval >> "$TLOG/order"; echo ok
     [[ $(cat "$TLOG/stuck" 2>/dev/null) != off-after-eval ]] || echo false > "$TLOG/dpms"
-    [[ -e $TLOG/stuck ]] || { [[ $mode == *@60.00 ]] && echo 60 > "$TLOG/rate" || echo 120 > "$TLOG/rate"; }
+    [[ -e $TLOG/samerule && $mode != *.001 ]] && exit 0
+    [[ -e $TLOG/stuck ]] || { [[ $mode == *@60.* ]] && echo 60 > "$TLOG/rate" || echo 120 > "$TLOG/rate"; }
   else echo "error: bad mode $mode"; fi
 fi
 EOT
@@ -177,6 +179,13 @@ rm -f "$rf"; eq "$(rreal set refresh 60)" '{"error":"the screen did not take the
 [[ ! -e $rf ]] || { echo "FAIL: a rate that did not take was saved" >&2; exit 1; }
 echo 120 > "$rf"; eq "$(rreal set refresh preferred)" '{"error":"the screen did not take the rate","brightness":50,"refresh":120,"rates":[60,120],"saved":120,"default":60}'
 eq "$(cat "$rf")" 120
+# the eval that did not take was sent twice, the second time nudged; never a third
+[[ $(grep -c 'mode = "1344x2992@60.001"' "$TLOG/evals") -ge 1 ]] || { echo "FAIL: no nudged retry" >&2; exit 1; }
+rm -f "$TLOG/stuck"; touch "$TLOG/samerule"; echo 120 > "$TLOG/rate"; : > "$TLOG/evals"; echo 60 > "$rf"
+# Hyprland holding the 60 rule while the panel runs 120 (seen on the 8 Pro): the nudged rule puts 60 back
+eq "$(rreal apply)" '{"brightness":50,"refresh":60,"rates":[60,120],"saved":60,"default":60}'
+eq "$(grep -c eval "$TLOG/evals") $(grep -c '@60.001' "$TLOG/evals")" "2 1"
+rm -f "$TLOG/samerule" "$rf"; touch "$TLOG/stuck"; echo 120 > "$rf"
 # the screen turning off between the eval and the read-back is named as such
 echo off-after-eval > "$TLOG/stuck"; echo 60 > "$TLOG/rate"
 eq "$(rreal apply)" '{"error":"the screen turned off before the rate took","brightness":50,"refresh":60,"rates":[60,120],"saved":120,"default":60}'
