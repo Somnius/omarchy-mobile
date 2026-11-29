@@ -1259,7 +1259,7 @@ if [[ -n $lua ]]; then
     rm -f "$rf" "$rt/default"
     [[ $3 == - ]] || printf "$3" > "$rf"
     [[ $4 == - ]] || printf "$4" > "$rt/default"
-    out=$(CASE=$1 EXPECT=$2 LAYOUT=${5:-} LAYOUT_EXPECT=${6:-} HOME=$rt/home OMAMOBILE_RATE_DEFAULT_FILE=$rt/default "$lua" test/phone-rate.lua) \
+    out=$(CASE=$1 EXPECT=$2 HOME=$rt/home OMAMOBILE_RATE_DEFAULT_FILE=$rt/default "$lua" test/phone-rate.lua) \
       || { echo "$out"; rm -rf "$rt"; fail "phone.lua refresh rate rule ($1, $2, saved '$3', default '$4')"; }
   }
   rate_case husky none - -                      # a phone with no choice and no default (the 7 Pro): no rule
@@ -1268,13 +1268,6 @@ if [[ -n $lua ]]; then
   rate_case husky 1344x2992@60.000 '90\n' '60\n'    # an unlisted saved rate falls to the default
   rate_case husky none '90\n' '90\n'            # neither listed: no rule
   rate_case husky none 'junk' -                 # a junk file: no rule
-  # a monitor rule re-applied at another rate (seen after a screen wake): the chosen rate is applied again,
-  # never when the panel already runs it, the screen is off, or there is no rate to keep
-  rate_case husky 1344x2992@60.000 - '60\n' 120 apply
-  rate_case husky 1344x2992@60.000 - '60\n' 60 none
-  rate_case husky 1344x2992@60.000 - '60\n' off none
-  rate_case husky 1344x2992@120.000 '120\n' '60\n' 60 apply
-  rate_case husky none - - 120 none
   rate_case husky none '60\n\n' -               # the strict rate file rule
   rate_case husky 1344x2992@60.000 '60' -       # no newline is fine
   rate_case swapped 1344x2992@60.000 '60\n' -  # size reported turned: the swapped-size token

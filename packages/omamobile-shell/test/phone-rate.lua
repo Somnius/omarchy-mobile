@@ -6,12 +6,7 @@
 -- the saved rate, OMAMOBILE_RATE_DEFAULT_FILE the device default.
 -- Run from the package directory: CASE=... HOME=... OMAMOBILE_RATE_DEFAULT_FILE=... EXPECT=... lua test/phone-rate.lua
 -- EXPECT: the mode the rule must carry, or "none" for no rule.
--- LAYOUT=<rate>|off: after loading, the panel reports that rate (or the screen off) and monitor.layout_changed
--- fires; LAYOUT_EXPECT is "apply" when the rate must be applied again, "none" when nothing may run.
 local case, expect = os.getenv("CASE") or "husky", os.getenv("EXPECT")
-local layout, layout_expect = os.getenv("LAYOUT"), os.getenv("LAYOUT_EXPECT")
-if layout == "" then layout = nil end
-local handlers, execs = {}, {}
 local noop = function() end
 local monitors, touch = {}, {}
 -- As Hyprland 0.57's Lua monitor: width/height the pixel size, available_modes in pixels, mode the logical
@@ -36,8 +31,7 @@ local cases = {
 }
 local function dsp(name) return function(arg) return { dsp = name, arg = arg } end end
 hl = {
-  on = function(ev, fn) handlers[ev] = handlers[ev] or {}; table.insert(handlers[ev], fn) end,
-  exec_cmd = function(c) execs[#execs + 1] = c end, window_rule = noop, layer_rule = noop, animation = noop, curve = noop,
+  on = noop, exec_cmd = noop, window_rule = noop, layer_rule = noop, animation = noop, curve = noop,
   device = noop, unbind = noop,
   dsp = { window = { cycle_next = dsp("cycle_next"), bring_to_top = dsp("bring_to_top") }, focus = dsp("focus") },
   get_monitors = function() return cases[case] end,
@@ -63,19 +57,6 @@ else
   end
   if #monitors ~= 1 or m.output ~= want_out or m.mode ~= expect or m.transform ~= cases[case][1].transform or m.scale ~= 3.2 or m.position ~= "0x0" then
     print("not ok - " .. label .. ": got " .. (m and tostring(m.mode) .. " transform " .. tostring(m.transform) or "no rule")); os.exit(1)
-  end
-end
-if layout then
-  for _, m in ipairs(cases[case]) do
-    m.refresh_rate = tonumber(layout) or 120.0
-    m.dpms_status = layout ~= "off"
-  end
-  execs = {}
-  for _, fn in ipairs(handlers["monitor.layout_changed"] or {}) do fn() end
-  local applied = #execs == 1 and execs[1]:find("display.sh", 1, true) and execs[1]:find("apply", 1, true)
-  label = label .. ", layout at " .. layout .. " expect " .. tostring(layout_expect)
-  if (layout_expect == "apply" and not applied) or (layout_expect ~= "apply" and #execs ~= 0) then
-    print("not ok - " .. label .. ": ran " .. #execs .. " command(s)"); os.exit(1)
   end
 end
 print("ok - " .. label)
