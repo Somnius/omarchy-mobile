@@ -145,6 +145,9 @@ o.launch_on_start("omamobile-onboarding --nudge")
 local seed_rate = o.launch("bash -c 'f=/usr/lib/omamobile-settings/backends/display.sh; [ -r \"$f\" ] || exit 0; "
   .. "out=$(bash \"$f\" seed 2>&1) || logger -t omamobile-display \"seed failed: $out\"; exit 0'")
 hl.on("hyprland.start", function() hl.exec_cmd(seed_rate) end)
+-- and at a reload too (an upgrade from the earlier test builds reloads the
+-- config, which drops their live rate); after its first success a no-op
+hl.on("config.reloaded", function() hl.exec_cmd(seed_rate) end)
 
 -- The screensaver turns the on-screen keyboard off while it runs and back on
 -- when it exits (patches/omarchy/0006). A session restart, a reboot or the

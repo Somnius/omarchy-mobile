@@ -133,6 +133,16 @@ grep -q 'mode = "1344x2992@60.00"' "$ml" || { echo "FAIL: Default did not write 
 rm -f "$def"
 eq "$(run set refresh preferred)" '{"brightness":50,"refresh":120,"rates":[60,120],"saved":0,"default":0}'
 eq "$(grep -v -- '^--' "$ml" | grep -c 'output = "DSI-1", mode = "preferred"')" 1
+# Default with no panel rule and no device default writes nothing
+template; cp "$ml" "$tmp/ml.before"; run set refresh preferred >/dev/null
+cmp -s "$ml" "$tmp/ml.before" || { echo "FAIL: Default added a preferred line" >&2; exit 1; }
+# a trailing comment is not read or edited; a mode that is not a double-quoted string is left alone
+template; echo 'hl.monitor({ output = "DSI-1", position = "auto", scale = 3 }) -- mode = "x"' >> "$ml"
+run set refresh 60 >/dev/null
+grep -qF 'hl.monitor({ output = "DSI-1", mode = "1344x2992@60.00", position = "auto", scale = 3 }) -- mode = "x"' "$ml" || { echo "FAIL: comment" >&2; exit 1; }
+template; echo 'hl.monitor({ output = "DSI-1", mode = m, scale = 3 })' >> "$ml"; cp "$ml" "$tmp/ml.before"
+run set refresh 60 >/dev/null || true
+cmp -s "$ml" "$tmp/ml.before" || { echo "FAIL: an unquoted mode was edited" >&2; exit 1; }
 # the page offers Default (set refresh preferred) and marks the saved choice
 grep -q '"set", "refresh", "preferred"' "$src/app/DisplayPage.qml" || { echo "FAIL: no Default button" >&2; exit 1; }
 grep -q 'highlighted: page.saved === modelData' "$src/app/DisplayPage.qml" || { echo "FAIL: saved choice not marked" >&2; exit 1; }
