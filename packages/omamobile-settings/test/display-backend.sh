@@ -17,16 +17,59 @@ grep -q "^default_file=$def" "$tmp/display.sh"
 run() { bash "$tmp/display.sh" "$@" || true; }
 eq() { [[ $1 == "$2" ]] || { echo "FAIL: got $1, want $2" >&2; exit 1; }; }
 
+ml=$HOME/.config/hypr/monitors.lua
+template() { mkdir -p "${ml%/*}"; cat > "$ml" <<'LUA'
+-- See https://wiki.hypr.land/Configuring/Basics/Monitors/
+
+local omarchy_gdk_scale = 3
+local omarchy_monitor_scale = 3
+
+hl.env("GDK_SCALE", tostring(omarchy_gdk_scale))
+hl.monitor({ output = "", mode = "preferred", position = "auto", scale = omarchy_monitor_scale })
+
+-- Configure a specific monitor.
+-- hl.monitor({ output = "DSI-1", mode = "2560x1440@144", position = "0x0", scale = 1 })
+LUA
+}
+template
+rf=$XDG_CONFIG_HOME/omamobile/refresh-rate
 eq "$(run get)" '{"brightness":50,"refresh":120,"rates":[60,120],"saved":0,"default":0}'
 eq "$(run set brightness 25)" '{"brightness":25,"refresh":120,"rates":[60,120],"saved":0,"default":0}'
 eq "$(run set brightness 5)" '{"error":"bad value"}'
 eq "$(run set brightness 101)" '{"error":"bad value"}'
+cp "$ml" "$tmp/ml.before"
 eq "$(run set refresh 60)" '{"brightness":50,"refresh":60,"rates":[60,120],"saved":60,"default":0}'
-rm -f "$XDG_CONFIG_HOME/omamobile/refresh-rate"  # the later gets start with no choice
+# one line added for the panel, with Omarchy's scale variable; the rest of the file, the catch-all and the
+# commented example included, unchanged
+eq "$(tail -n 1 "$ml")" 'hl.monitor({ output = "DSI-1", mode = "1344x2992@60.00", position = "auto", scale = omarchy_monitor_scale })'
+eq "$(head -n 11 "$ml" | cmp - "$tmp/ml.before" && echo same)" same
+eq "$(grep -c 'output = ""' "$ml") $(grep -c 'mode = "preferred"' "$ml")" "1 1"
+[[ ! -e $rf ]] || { echo "FAIL: the old rate file was written" >&2; exit 1; }
+# a second set changes that line's mode only, adds nothing
+eq "$(run set refresh 120)" '{"brightness":50,"refresh":120,"rates":[60,120],"saved":120,"default":0}'
+eq "$(grep -c 'output = "DSI-1"' "$ml") $(tail -n 1 "$ml")" '2 hl.monitor({ output = "DSI-1", mode = "1344x2992@120.00", position = "auto", scale = omarchy_monitor_scale })'
+eq "$(run get)" '{"brightness":50,"refresh":120,"rates":[60,120],"saved":120,"default":0}'
+# a user's own panel line keeps everything but its mode; one with no mode gets one
+template; echo 'hl.monitor({ output = "DSI-1", mode = "preferred", position = "0x0", scale = 3.2, transform = 0 }) -- mine' >> "$ml"
+run set refresh 60 >/dev/null
+eq "$(tail -n 1 "$ml")" 'hl.monitor({ output = "DSI-1", mode = "1344x2992@60.00", position = "0x0", scale = 3.2, transform = 0 }) -- mine'
+template; echo 'hl.monitor({ output = "DSI-1", position = "0x0", scale = 3.2 })' >> "$ml"
+run set refresh 60 >/dev/null
+eq "$(tail -n 1 "$ml")" 'hl.monitor({ output = "DSI-1", mode = "1344x2992@60.00", position = "0x0", scale = 3.2 })'
+# a file with no scale variable gets the live scale; a link or a missing file is never written
+template; sed -i '/omarchy_monitor_scale/d' "$ml"
+run set refresh 60 >/dev/null
+eq "$(tail -n 1 "$ml")" 'hl.monitor({ output = "DSI-1", mode = "1344x2992@60.00", position = "auto", scale = 3.2 })'
+template; mv "$ml" "$tmp/real.lua"; ln -s "$tmp/real.lua" "$ml"
+eq "$(run set refresh 60)" '{"error":"could not save the choice in monitors.lua","brightness":50,"refresh":60,"rates":[60,120],"saved":0,"default":0}'
+[[ -L $ml ]] && ! grep -q 'output = "DSI-1"' "$tmp/real.lua" || { echo "FAIL: a linked monitors.lua was written" >&2; exit 1; }
+rm "$ml"
+eq "$(run set refresh 60)" '{"error":"could not save the choice in monitors.lua","brightness":50,"refresh":60,"rates":[60,120],"saved":0,"default":0}'
+template
 eq "$(run set refresh 90)" '{"error":"this display does not list that rate"}'
 eq "$(run set refresh abc)" '{"error":"bad value"}'
 eq "$(run set night on)" '{"error":"unknown key"}'
-eq "$(run nonsense)" '{"error":"usage: get|set|apply"}'
+eq "$(run nonsense)" '{"error":"usage: get|set|seed"}'
 
 # one rate only: the page hides the refresh rate buttons
 sed -i '2s/.*/[{"name":"HDMI-A-1","width":1920,"height":1080,"x":0,"y":0,"scale":1,"refreshRate":60.0,"availableModes":["1920x1080@60.00Hz"]}]/' "$fake"
@@ -48,36 +91,55 @@ eq "$(run get)" '{"brightness":50,"refresh":120,"rates":[60,120],"saved":0,"defa
 # the monitor query failing leaves the brightness working
 sed -i '2s/.*/not json/' "$fake"
 eq "$(run get)" '{"brightness":50,"refresh":-1,"rates":[],"saved":0,"default":0}'
-# the choice is saved, survives a fake reload (apply), an unlisted saved rate falls back, preferred clears it
-rf=$XDG_CONFIG_HOME/omamobile/refresh-rate
 sed -i '2s/.*/[{"name":"DSI-1","width":1344,"height":2992,"x":0,"y":0,"scale":3.2,"refreshRate":120.0,"availableModes":["1344x2992@120.00Hz","1344x2992@60.00Hz"]}]/' "$fake"
-eq "$(run set refresh 90)" '{"error":"this display does not list that rate"}'
-[[ ! -e $rf ]] || { echo "FAIL: a refused rate was saved" >&2; exit 1; }
-run set refresh 60 >/dev/null
-eq "$(cat "$rf")" 60
-eq "$(run apply)" '{"brightness":50,"refresh":60,"rates":[60,120],"saved":60,"default":0}'
-echo 90 > "$rf"
-eq "$(run apply)" '{"brightness":50,"refresh":120,"rates":[60,120],"saved":0,"default":0}'
-echo junk > "$rf"
-eq "$(run apply)" '{"brightness":50,"refresh":120,"rates":[60,120],"saved":0,"default":0}'
-echo 60 > "$rf"
-eq "$(run get)" '{"brightness":50,"refresh":120,"rates":[60,120],"saved":60,"default":0}'
-echo 90 > "$rf"
+# a mode in monitors.lua the panel does not list reads as no choice
+template; echo 'hl.monitor({ output = "DSI-1", mode = "1344x2992@90", position = "auto", scale = 3 })' >> "$ml"
 eq "$(run get)" '{"brightness":50,"refresh":120,"rates":[60,120],"saved":0,"default":0}'
-echo 60 > "$rf"
-# apply with no readable backlight still applies the rate
-sed -i '1s/.*/x/' "$fake"
-eq "$(run apply)" '{"brightness":-1,"refresh":60,"rates":[60,120],"saved":60,"default":0}'
-sed -i '1s/.*/50/' "$fake"
+# a commented-out panel line is not the rule
+template; echo '-- hl.monitor({ output = "DSI-1", mode = "1344x2992@60", position = "auto", scale = 3 })' >> "$ml"
+eq "$(run get)" '{"brightness":50,"refresh":120,"rates":[60,120],"saved":0,"default":0}'
+# seed: the old rate file moves into monitors.lua once and goes; the mark stops a second run
+template; mkdir -p "${rf%/*}"; echo 60 > "$rf"; rm -rf "$HOME/.local/state"
+eq "$(run seed)" '{"brightness":50,"refresh":60,"rates":[60,120],"saved":60,"default":0}'
+[[ ! -e $rf ]] || { echo "FAIL: seed left the old rate file" >&2; exit 1; }
+eq "$(tail -n 1 "$ml")" 'hl.monitor({ output = "DSI-1", mode = "1344x2992@60.00", position = "auto", scale = omarchy_monitor_scale })'
+template; echo 120 > "$rf"
+eq "$(run seed)" '{"seeded":"before"}'
+grep -q DSI-1 <(grep -v -- '^--' "$ml") && { echo "FAIL: a second seed wrote" >&2; exit 1; }
+# seed with a device default and no old file writes the default; a user's own mode wins; an unlisted old rate
+# falls back to the default and the old file still goes
+template; rm -f "$rf"; rm -rf "$HOME/.local/state"; echo 60 > "$def"
+eq "$(run seed)" '{"brightness":50,"refresh":60,"rates":[60,120],"saved":0,"default":60}'
+grep -q 'mode = "1344x2992@60.00"' "$ml" || { echo "FAIL: seed did not write the device default" >&2; exit 1; }
+template; echo 'hl.monitor({ output = "DSI-1", mode = "1344x2992@120", position = "auto", scale = 3 })' >> "$ml"; rm -rf "$HOME/.local/state"
+eq "$(run seed)" '{"brightness":50,"refresh":120,"rates":[60,120],"saved":120,"default":60}'
+grep -q '@60' "$ml" && { echo "FAIL: seed overwrote the user's mode" >&2; exit 1; }
+template; echo 90 > "$rf"; rm -rf "$HOME/.local/state"
+run seed >/dev/null
+grep -q 'mode = "1344x2992@60.00"' "$ml" && [[ ! -e $rf ]] || { echo "FAIL: seed with an unlisted old rate" >&2; exit 1; }
+# odd old rate files count as none
+for bad in '120 ' '0120' '120\r\n' '120\n\n'; do
+  template; printf "$bad" > "$rf"; rm -rf "$HOME/.local/state"; run seed >/dev/null
+  grep -q 'mode = "1344x2992@60.00"' "$ml" || { echo "FAIL: odd rate file '$bad' was not ignored" >&2; exit 1; }
+done
+# no device default and no old file (tegu, the 7 Pro): seed writes nothing
+template; rm -f "$def" "$rf"; rm -rf "$HOME/.local/state"; cp "$ml" "$tmp/ml.before"
+run seed >/dev/null
+cmp -s "$ml" "$tmp/ml.before" || { echo "FAIL: seed wrote with nothing to write" >&2; exit 1; }
+# Default: the device default when there is one (saved 0), else preferred
+echo 60 > "$def"; template; run set refresh 120 >/dev/null
+eq "$(run set refresh preferred)" '{"brightness":50,"refresh":60,"rates":[60,120],"saved":0,"default":60}'
+grep -q 'mode = "1344x2992@60.00"' "$ml" || { echo "FAIL: Default did not write the device default" >&2; exit 1; }
+rm -f "$def"
 eq "$(run set refresh preferred)" '{"brightness":50,"refresh":120,"rates":[60,120],"saved":0,"default":0}'
-[[ ! -e $rf ]] || { echo "FAIL: preferred did not clear the choice" >&2; exit 1; }
+eq "$(grep -v -- '^--' "$ml" | grep -c 'output = "DSI-1", mode = "preferred"')" 1
 # the page offers Default (set refresh preferred) and marks the saved choice
 grep -q '"set", "refresh", "preferred"' "$src/app/DisplayPage.qml" || { echo "FAIL: no Default button" >&2; exit 1; }
 grep -q 'highlighted: page.saved === modelData' "$src/app/DisplayPage.qml" || { echo "FAIL: saved choice not marked" >&2; exit 1; }
 grep -q 'r\["default"\]' "$src/app/DisplayPage.qml" && ! grep -q '60 Hz on this phone' "$src/app/DisplayPage.qml" \
   || { echo "FAIL: the page names a device default the backend did not report" >&2; exit 1; }
-# the real path (no fake) with stand-in tools: apply with no valid saved rate sends no eval at all; a set saves the
-# choice only after the panel reports the new rate; every set answer, brightness included, carries "saved"
+# the real path (no fake) with stand-in tools: a set writes monitors.lua only after the panel
+# reports the new rate; every set answer, brightness included, carries "saved"
 mkdir -p "$tmp/bin"
 real=$tmp/display-real.sh
 sed "s|^default_file=.*|default_file=$def|" "$src/backends/display.sh" > "$real"
@@ -105,7 +167,7 @@ fi
 EOT
 cat > "$tmp/bin/sleep" <<'EOT'
 #!/bin/bash
-[[ -e $XDG_CONFIG_HOME/omamobile/refresh-rate ]] && echo saved >> "$TLOG/sleep" || echo missing >> "$TLOG/sleep"
+grep -q '^hl.monitor({ output = "DSI-1"' "$HOME/.config/hypr/monitors.lua" && echo saved >> "$TLOG/sleep" || echo missing >> "$TLOG/sleep"
 [[ -z ${REAL_SLEEP:-} ]] || /usr/bin/sleep "$1"
 EOT
 cat > "$tmp/bin/omarchy-hw-display" <<'EOT'
@@ -119,112 +181,60 @@ EOT
 chmod +x "$tmp"/bin/*
 export TLOG=$tmp/log XDG_RUNTIME_DIR=$tmp/run; mkdir -p "$TLOG"
 rreal() { PATH="$tmp/bin:$PATH" bash "$real" "$@" || true; }
-rm -f "$rf" "$TLOG"/*
-eq "$(rreal apply)" '{"brightness":50,"refresh":120,"rates":[60,120],"saved":0,"default":0}'
-echo 90 > "$rf"
-eq "$(rreal apply)" '{"brightness":50,"refresh":120,"rates":[60,120],"saved":0,"default":0}'
-echo junk > "$rf"; rreal apply >/dev/null
-[[ ! -e $TLOG/evals ]] || { echo "FAIL: apply sent an eval with no valid saved rate" >&2; exit 1; }
+reset() { template; rm -f "$TLOG"/* "$rf" "$def"; rm -rf "$HOME/.local/state"; }
+reset
 eq "$(rreal set brightness 25)" '{"brightness":25,"refresh":120,"rates":[60,120],"saved":0,"default":0}'
-echo 60 > "$rf"
-eq "$(rreal set brightness 25)" '{"brightness":25,"refresh":120,"rates":[60,120],"saved":60,"default":0}'
-rm -f "$rf"
 rreal set refresh 60 >/dev/null
 eq "$(sort -u "$TLOG/sleep")" missing  # nothing saved before the panel reported 60
-eq "$(cat "$rf")" 60
+grep -q 'output = "DSI-1", mode = "1344x2992@60.00"' "$ml" || { echo "FAIL: set did not save" >&2; exit 1; }
 grep -q 'transform = 1' "$TLOG/evals" || { echo "FAIL: transform not kept" >&2; exit 1; }
-: > "$TLOG/evals"; rm -f "$TLOG/sleep"
-rreal set refresh preferred >/dev/null
-eq "$(sort -u "$TLOG/sleep")" saved  # the choice is forgotten only after the change
-[[ ! -e $rf ]] || { echo "FAIL: preferred left the file" >&2; exit 1; }
-echo 60 > "$rf"; : > "$TLOG/evals"; echo 120 > "$TLOG/rate"
-rreal apply >/dev/null
-[[ $(grep -c eval "$TLOG/evals") == 1 ]] && grep -q 'mode = "1344x2992@60.00"' "$TLOG/evals" || { echo "FAIL: apply of a listed saved rate" >&2; exit 1; }
-# a device default (husky ships 60): with no saved choice apply sends it, only when listed; a saved choice wins;
-# preferred goes back to it; "saved" stays 0 for it
-rm -f "$rf"; echo 60 > "$def"; : > "$TLOG/evals"; echo 120 > "$TLOG/rate"
-eq "$(rreal apply)" '{"brightness":50,"refresh":60,"rates":[60,120],"saved":0,"default":60}'
-grep -q 'mode = "1344x2992@60.00"' "$TLOG/evals" || { echo "FAIL: apply did not send the device default" >&2; exit 1; }
-echo 120 > "$rf"; : > "$TLOG/evals"  # the panel runs 60 now
-rreal apply >/dev/null
-grep -q 'mode = "1344x2992@120.00"' "$TLOG/evals" || { echo "FAIL: a saved rate lost to the device default" >&2; exit 1; }
-: > "$TLOG/evals"
-rreal set refresh preferred >/dev/null
-grep -q 'mode = "1344x2992@60.00"' "$TLOG/evals" || { echo "FAIL: preferred did not go back to the device default" >&2; exit 1; }
-[[ ! -e $rf ]] || { echo "FAIL: preferred left the file" >&2; exit 1; }
-echo 90 > "$def"; : > "$TLOG/evals"
-rreal apply >/dev/null
-[[ ! -s $TLOG/evals ]] || { echo "FAIL: an unlisted device default sent an eval" >&2; exit 1; }
-# a rate file is one bare 1 to 3 digit number and at most one trailing newline: anything else counts as no choice
-# (the default 60 is sent, never the 120 in the odd file); a clean one, with or without its newline, wins
-echo 60 > "$def"
-for bad in '120 ' ' 120' '0120' '060' '012' '1e2' '120\n\n' '120\nfoo' '120\r\n'; do
-  printf "$bad" > "$rf"; : > "$TLOG/evals"; echo 120 > "$TLOG/rate"
-  rreal apply >/dev/null
-  grep -q 'mode = "1344x2992@60.00"' "$TLOG/evals" || { echo "FAIL: odd rate file '$bad' was not ignored" >&2; exit 1; }
-done
-for good in '120' '120\n'; do
-  printf "$good" > "$rf"; : > "$TLOG/evals"; echo 60 > "$TLOG/rate"
-  rreal apply >/dev/null
-  grep -q 'mode = "1344x2992@120.00"' "$TLOG/evals" || { echo "FAIL: clean rate file '$good' was ignored" >&2; exit 1; }
-done
-# no-op: the panel already runs the wanted rate, nothing is sent
-echo 60 > "$rf"; echo 60 > "$TLOG/rate"; : > "$TLOG/evals"
-eq "$(rreal apply)" '{"brightness":50,"refresh":60,"rates":[60,120],"saved":60,"default":60}'
-[[ ! -s $TLOG/evals ]] || { echo "FAIL: apply sent an eval for the rate the panel already runs" >&2; exit 1; }
-# read-back: an eval that exits 0 but does not take is a failure, never a claimed 60
-echo 120 > "$TLOG/rate"; touch "$TLOG/stuck"
-eq "$(rreal apply)" '{"error":"the screen did not take the rate","brightness":50,"refresh":120,"rates":[60,120],"saved":60,"default":60}'
-rm -f "$rf"; eq "$(rreal set refresh 60)" '{"error":"the screen did not take the rate","brightness":50,"refresh":120,"rates":[60,120],"saved":0,"default":60}'
-[[ ! -e $rf ]] || { echo "FAIL: a rate that did not take was saved" >&2; exit 1; }
-echo 120 > "$rf"; eq "$(rreal set refresh preferred)" '{"error":"the screen did not take the rate","brightness":50,"refresh":120,"rates":[60,120],"saved":120,"default":60}'
-eq "$(cat "$rf")" 120
-# an eval that does not take is sent exactly twice, the second time nudged; never a third
-: > "$TLOG/evals"; echo 60 > "$rf"; rreal apply >/dev/null
+eq "$(rreal set brightness 25)" '{"brightness":25,"refresh":60,"rates":[60,120],"saved":60,"default":0}'
+# no reload is ever sent: the live eval keeps the turn, monitors.lua covers the next reload
+grep -q reload "$TLOG/evals" && { echo "FAIL: a reload was sent" >&2; exit 1; }
+# read-back: an eval that exits 0 but does not take is a failure and nothing is saved; exactly two evals, the second
+# nudged
+reset; touch "$TLOG/stuck"
+eq "$(rreal set refresh 60)" '{"error":"the screen did not take the rate","brightness":50,"refresh":120,"rates":[60,120],"saved":0,"default":0}'
+grep -q 'output = "DSI-1"' "$ml" && { echo "FAIL: a rate that did not take was saved" >&2; exit 1; }
 eq "$(grep -c eval "$TLOG/evals") $(grep -c '@60.001' "$TLOG/evals")" "2 1"
-rm -f "$TLOG/stuck"; touch "$TLOG/samerule"; echo 120 > "$TLOG/rate"; : > "$TLOG/evals"; echo 60 > "$rf"
-# Hyprland holding the 60 rule while the panel runs 120 (which fits the 8 Pro's session-start log): the nudged rule
-# puts 60 back
-eq "$(rreal apply)" '{"brightness":50,"refresh":60,"rates":[60,120],"saved":60,"default":60}'
+# Hyprland holding the 60 rule while the panel runs 120: the nudged rule puts 60 back
+reset; touch "$TLOG/samerule"
+eq "$(rreal set refresh 60)" '{"brightness":50,"refresh":60,"rates":[60,120],"saved":60,"default":0}'
 eq "$(grep -c eval "$TLOG/evals") $(grep -c '@60.001' "$TLOG/evals")" "2 1"
-rm -f "$TLOG/samerule" "$rf"; touch "$TLOG/stuck"; echo 120 > "$rf"
 # the screen turning off between the eval and the read-back is named as such
-echo off-after-eval > "$TLOG/stuck"; echo 60 > "$TLOG/rate"
-eq "$(rreal apply)" '{"error":"the screen turned off before the rate took","brightness":50,"refresh":60,"rates":[60,120],"saved":120,"default":60}'
-rm -f "$TLOG/dpms"
+reset; echo off-after-eval > "$TLOG/stuck"; echo 120 > "$TLOG/rate"
+eq "$(rreal set refresh 60)" '{"error":"the screen turned off before the rate took","brightness":50,"refresh":120,"rates":[60,120],"saved":0,"default":0}'
 # a save that fails after the rate took is an error that still reports the new rate
-rm -f "$TLOG/stuck"; echo 120 > "$TLOG/rate"; rm -f "$rf"; mkdir -p "$rf"
-eq "$(rreal set refresh 60)" '{"error":"could not save the choice","brightness":50,"refresh":60,"rates":[60,120],"saved":0,"default":60}'
-rmdir "$rf"; echo 120 > "$TLOG/rate"
-# preferred with no device default reports the rate read afterwards and forgets the choice
-mv "$def" "$def.off"; echo 60 > "$rf"; echo 60 > "$TLOG/rate"
+reset; rm "$ml"; mkdir "$ml"
+eq "$(rreal set refresh 60)" '{"error":"could not save the choice in monitors.lua","brightness":50,"refresh":60,"rates":[60,120],"saved":0,"default":0}'
+rmdir "$ml"
+# Default with a device default: confirmed live and written; without one: preferred, the rate read afterwards
+reset; echo 60 > "$def"
+eq "$(rreal set refresh preferred)" '{"brightness":50,"refresh":60,"rates":[60,120],"saved":0,"default":60}'
+grep -q 'mode = "1344x2992@60.00"' "$TLOG/evals" && grep -q 'mode = "1344x2992@60.00"' "$ml" || { echo "FAIL: Default" >&2; exit 1; }
+reset; echo 60 > "$TLOG/rate"
 eq "$(rreal set refresh preferred)" '{"brightness":50,"refresh":120,"rates":[60,120],"saved":0,"default":0}'
-[[ ! -e $rf ]] || { echo "FAIL: preferred left the file" >&2; exit 1; }
-mv "$def.off" "$def"
-rm -f "$TLOG/stuck" "$rf"
-# the screen off (DPMS): nothing is sent and apply fails, saying when it is tried again
-echo false > "$TLOG/dpms"; : > "$TLOG/evals"
-eq "$(rreal apply)" '{"error":"the screen is off; the config rule keeps the rate, or tap it in Settings"}'
-[[ ! -s $TLOG/evals ]] || { echo "FAIL: apply sent an eval with the screen off" >&2; exit 1; }
-rm -f "$TLOG/dpms"
-# retry at a session start: 3 failed monitor reads, then it applies; 10 failed reads give up
-echo 3 > "$TLOG/fails"; : > "$TLOG/evals"; rm -f "$TLOG/sleep"
-eq "$(rreal apply)" '{"brightness":50,"refresh":60,"rates":[60,120],"saved":0,"default":60}'
-echo 120 > "$TLOG/rate"; echo 10 > "$TLOG/fails"
-eq "$(rreal apply)" '{"error":"cannot read the monitor"}'
+# seed: writes the default and sets it live once; with the panel already there, or the screen off, no eval
+reset; echo 60 > "$def"
+eq "$(rreal seed)" '{"brightness":50,"refresh":60,"rates":[60,120],"saved":0,"default":60}'
+eq "$(grep -c eval "$TLOG/evals")" 1
+eq "$(rreal seed)" '{"seeded":"before"}'
+eq "$(grep -c eval "$TLOG/evals")" 1
+reset; echo 60 > "$def"; echo 60 > "$TLOG/rate"; rreal seed >/dev/null
+[[ ! -e $TLOG/evals ]] || { echo "FAIL: seed sent an eval for the rate the panel runs" >&2; exit 1; }
+reset; echo 60 > "$def"; echo false > "$TLOG/dpms"; rreal seed >/dev/null
+[[ ! -e $TLOG/evals ]] && grep -q 'mode = "1344x2992@60.00"' "$ml" || { echo "FAIL: seed with the screen off" >&2; exit 1; }
+# seed at a session start: 3 failed monitor reads, then it works; 10 give up and leave no mark, so it runs again
+reset; echo 60 > "$def"; echo 3 > "$TLOG/fails"
+eq "$(rreal seed)" '{"brightness":50,"refresh":60,"rates":[60,120],"saved":0,"default":60}'
+reset; echo 60 > "$def"; echo 10 > "$TLOG/fails"
+eq "$(rreal seed)" '{"error":"cannot read the monitor"}'
+[[ ! -e $HOME/.local/state/omamobile/refresh-rate-seeded ]] || { echo "FAIL: a failed seed left the mark" >&2; exit 1; }
 rm -f "$TLOG/fails"
-# the lock: an apply waits for one already running (held here for 1 s) and only then sends its eval
-echo 120 > "$TLOG/rate"; rm -f "$TLOG/order"; mkdir -p "$XDG_RUNTIME_DIR"
+# the lock: a set waits for one already running (held here for 1 s) and only then sends its eval
+reset; mkdir -p "$XDG_RUNTIME_DIR"
 ( exec 9>"$XDG_RUNTIME_DIR/omamobile-display.lock"; flock 9; touch "$TLOG/held"; /usr/bin/sleep 1; echo released >> "$TLOG/order" ) &
 for _ in $(seq 50); do [[ -e $TLOG/held ]] && break; /usr/bin/sleep 0.1; done
-rreal apply >/dev/null; wait
+rreal set refresh 60 >/dev/null; wait
 eq "$(tr '\n' ' ' < "$TLOG/order")" 'released eval '
-# two applies at once (session start and the first reload): one eval, the second finds 60 and sends nothing
-echo 120 > "$TLOG/rate"; : > "$TLOG/evals"
-REAL_SLEEP=1 rreal apply >/dev/null & REAL_SLEEP=1 rreal apply >/dev/null; wait
-eq "$(grep -c eval "$TLOG/evals")" 1
-rm -f "$rf"
-eq "$(run apply)" '{"brightness":50,"refresh":60,"rates":[60,120],"saved":0,"default":60}'
-eq "$(run set refresh preferred)" '{"brightness":50,"refresh":60,"rates":[60,120],"saved":0,"default":60}'
-rm -f "$def"
 echo "display backend: ok"

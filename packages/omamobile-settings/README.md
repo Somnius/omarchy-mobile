@@ -8,14 +8,17 @@ Unknown values remain unavailable. It opens from the desktop launcher.
 
 This package contains the read-only foundation and one settings page, Display
 (brightness and, where the monitor lists more than one, the refresh rate; the
-refresh rate is saved in `~/.config/omamobile/refresh-rate`; auto-rotate keeps
-the saved rate when the phone turns, and `display.sh apply` sets it again at a
-session start and after every reload of Hyprland's config. With no saved rate
-the device default is used: `/usr/share/omamobile/refresh-rate-default`, 60 on
-husky, only if the panel lists it. The Default button goes back to that, and the page names it
-only when `display.sh get` reports one in "default". With the screen off Hyprland
-ignores the rate, so `apply` then sends nothing and fails; omamobile-shell's phone.lua
-also keeps the rate as a monitor rule of the config, so a reload keeps it. The page runs
+refresh rate is kept in one place, Omarchy's `~/.config/hypr/monitors.lua`, as
+the mode of the panel's own monitor rule, which Hyprland applies at every config
+load, so a reload keeps it. A tap sets the rate live (the turn kept, no reload)
+and, once the panel reports it, writes that one value into monitors.lua, keeping
+the rest of the file. At the first session start `display.sh seed` moves a choice
+kept by earlier test builds in `~/.config/omamobile/refresh-rate` into monitors.lua
+and removes that file, or writes the device default there:
+`/usr/share/omamobile/refresh-rate-default`, 60 on husky, only if the panel lists
+it. The Default button goes back to that, and the page names it only when
+`display.sh get` reports one in "default". A monitors.lua that is a link is
+never written. The page runs
 `backends/display.sh` through a fixed-argument runner, with no shell string.
 A second page, Battery, sets the charge limit (80, 85, 90, 95 or 100 %), only
 on a phone whose device package declares one in
