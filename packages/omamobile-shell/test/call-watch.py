@@ -51,6 +51,28 @@ check("a state line carries the calls, mute, route and replies",
       line["calls"][0]["number"] == "+12025550123" and line["muted"] and line["route"] == "speaker" and line["replies"] == ["x"], line)
 check("no agent, no calls", json.loads(cw.state_line(False, [("a", "", "", "", "", 0, 0)], {}, []))["calls"] == [])
 
+# A call's wake lights the screen, then asks omamobile-keys to put the refresh rate back.
+with tempfile.TemporaryDirectory() as d:
+    rec = os.path.join(d, "rec")
+    for tool, body in (("omarchy-shell", 'echo "$0 $*" >>"%s"; echo ok' % rec),
+                       ("omamobile-keys", 'echo "$0 $*" >>"%s"' % rec)):
+        with open(os.path.join(d, tool), "w") as f:
+            f.write("#!/bin/bash\n" + body.replace("$0", tool) + "\n")
+        os.chmod(os.path.join(d, tool), 0o755)
+    old_path = os.environ["PATH"]
+    os.environ["PATH"] = d + os.pathsep + old_path
+    try:
+        cw.wake()
+        for _ in range(50):
+            if os.path.exists(rec) and "refresh-rate" in open(rec).read():
+                break
+            time.sleep(0.1)
+    finally:
+        os.environ["PATH"] = old_path
+    got = open(rec).read().splitlines() if os.path.exists(rec) else []
+    check("a call's wake lights the lock, then puts the refresh rate back",
+          got == ["omarchy-shell lock wake", "omamobile-keys refresh-rate"], got)
+
 # The sleep inhibitor: held once while wanted, released once, and a
 # failure to take it leaves the phone unheld and retries later.
 events = []
