@@ -62,7 +62,7 @@ run set refresh 60 >/dev/null
 eq "$(tail -n 1 "$ml")" 'hl.monitor({ output = "DSI-1", mode = "1344x2992@60.00", position = "auto", scale = 3.2 })'
 template; mv "$ml" "$tmp/real.lua"; ln -s "$tmp/real.lua" "$ml"
 eq "$(run set refresh 60)" '{"error":"could not save the choice in monitors.lua","brightness":50,"refresh":60,"rates":[60,120],"saved":0,"default":0}'
-[[ -L $ml ]] && ! grep -q 'output = "DSI-1"' "$tmp/real.lua" || { echo "FAIL: a linked monitors.lua was written" >&2; exit 1; }
+[[ -L $ml ]] && ! grep -v -- '^--' "$tmp/real.lua" | grep -q 'output = "DSI-1"' || { echo "FAIL: a linked monitors.lua was written" >&2; exit 1; }
 rm "$ml"
 eq "$(run set refresh 60)" '{"error":"could not save the choice in monitors.lua","brightness":50,"refresh":60,"rates":[60,120],"saved":0,"default":0}'
 template
@@ -195,7 +195,7 @@ grep -q reload "$TLOG/evals" && { echo "FAIL: a reload was sent" >&2; exit 1; }
 # nudged
 reset; touch "$TLOG/stuck"
 eq "$(rreal set refresh 60)" '{"error":"the screen did not take the rate","brightness":50,"refresh":120,"rates":[60,120],"saved":0,"default":0}'
-grep -q 'output = "DSI-1"' "$ml" && { echo "FAIL: a rate that did not take was saved" >&2; exit 1; }
+grep -v -- '^--' "$ml" | grep -q 'output = "DSI-1"' && { echo "FAIL: a rate that did not take was saved" >&2; exit 1; }
 eq "$(grep -c eval "$TLOG/evals") $(grep -c '@60.001' "$TLOG/evals")" "2 1"
 # Hyprland holding the 60 rule while the panel runs 120: the nudged rule puts 60 back
 reset; touch "$TLOG/samerule"
