@@ -131,44 +131,119 @@ read_rate() {
 # the device default, only when the panel lists it at its current size
 default_rate() { local d; d=$(read_rate "$default_file"); [[ -n $d && ,$rates, == *",$d,"* ]] && echo "$d" || true; }
 # monitors.lua, Omarchy's own monitor config, holds the rate as the mode of the panel's monitor rule: the first line
-# that is not a comment and reads hl.monitor({ ... output = "<panel>" ... }) on one line (the form Omarchy's
-# clamshell script reads too). "mlua read" prints that rule's mode ("" without one); "mlua write MODE" sets it,
-# changing only the mode's value and keeping the rest of the line, or adds one line for the panel at the end (scale =
-# omarchy_monitor_scale when the file defines that, so the scale stays in one place; else the live scale). The
-# catch-all rule (output = "") is never given a mode: it also covers a docked monitor. Only the code before a "--"
-# comment counts; a mode not written as a double-quoted string is left alone (write fails), and "preferred" with no
-# panel rule writes nothing (that is what Hyprland does anyway). A link (a dotfile setup) or a
-# missing file is never written: write fails then. The write goes to a file next to it, renamed over it.
+# that reads hl.monitor({ ... output = "<panel>" ... }) on one line, the output key at the table's top level and the
+# name as a whole string in double or single quotes (the form Omarchy's clamshell script reads too). "mlua read"
+# prints that rule's top-level mode ("" without one); "mlua write MODE" sets it, changing only the mode's value and
+# keeping the rest of the line, or adds one line for the panel at the end (scale = omarchy_monitor_scale when the file
+# defines that, so the scale stays in one place; else the live scale). The catch-all rule (output = "") is never given
+# a mode: it also covers a docked monitor. Comments ("--" and --[[ ]] / --[==[ ]==] blocks, across lines) are ignored,
+# strings ("..." and '...', with backslash escapes) are never read as keys or comments, and keys in nested tables do
+# not count. A mode not written as a string is left alone (write fails). With no panel rule, an hl.monitor call that
+# names the panel some other way (a multi-line call, say) makes a write fail rather than add a second rule; and
+# "preferred" writes nothing (that is what Hyprland does anyway), unless the catch-all sets another mode: write fails.
+# A link (a dotfile setup) or a missing file is never written: write fails then. The write goes to a file
+# next to it, renamed over it.
 mlua() {
   /usr/bin/python3 -I -c '
 import os, re, sys, tempfile
 verb, path, name, mode, scale = sys.argv[1:6]
-rule = re.compile(r"^\s*hl\.monitor\(\{.*output\s*=\s*\"" + re.escape(name) + "\"")
-key = re.compile(r"([{,;\s]mode\s*=\s*\")([^\"]*)(\")")
 try:
     with open(path, encoding="utf-8") as f:
         lines = f.read().split("\n")
 except (OSError, UnicodeDecodeError):
     sys.exit(0 if verb == "read" else 1)
-code = lambda l: l.split("--", 1)[0]
-at = next((i for i, l in enumerate(lines) if rule.match(code(l))), None)
+def scan(lines):
+    # per line: the code with comments and string contents blanked (same length as the line) and its strings as
+    # (open quote, close quote, value); a --[[ ]] or --[==[ ]==] block comment is followed across lines
+    res, close = [], None
+    for l in lines:
+        out, strs, i, n = [], [], 0, len(l)
+        while i < n:
+            if close is not None:
+                j = l.find(close, i)
+                if j < 0:
+                    out.append(" " * (n - i)); i = n; break
+                out.append(" " * (j + len(close) - i)); i = j + len(close); close = None; continue
+            ch = l[i]
+            if l.startswith("--", i):
+                m = re.match(r"--\[(=*)\[", l[i:])
+                if m:
+                    close = "]" + m.group(1) + "]"; out.append(" " * m.end()); i += m.end(); continue
+                out.append(" " * (n - i)); break
+            if ch in "\"\x27":
+                j, val = i + 1, []
+                while j < n and l[j] != ch:
+                    if l[j] == "\\" and j + 1 < n:
+                        val.append(l[j + 1]); j += 2
+                    else:
+                        val.append(l[j]); j += 1
+                out.append(ch + " " * (j - i - 1) + (ch if j < n else ""))
+                strs.append((i, j, "".join(val) if j < n else None)); i = j + 1; continue
+            out.append(ch); i += 1
+        res.append(("".join(out), strs))
+    return res
+info = scan(lines)
+def top(i, k):
+    # the positions just after each top-level "k =" of the table on line i (outside strings and nested tables)
+    b, d, out = info[i][0], 0, []
+    for m in re.finditer(r"[{}]|(?<![\w.])" + k + r"\s*=(?!=)\s*", b):
+        t = m.group(0)
+        if t == "{": d += 1
+        elif t == "}": d -= 1
+        elif d == 1: out.append(m.end())
+    return out
+def strat(i, p):
+    return next((s for s in info[i][1] if s[0] == p and s[2] is not None), None)
+monline = lambda i: re.match(r"\s*hl\.monitor\(\{", info[i][0])
+def output(i):
+    return next((s for p in top(i, "output") for s in [strat(i, p)] if s), None) if monline(i) else None
+def findkey(i):
+    return next((s for p in top(i, "mode") for s in [strat(i, p)] if s), None)
+unquoted = lambda i: any(not strat(i, p) for p in top(i, "mode"))
+at = next((i for i in range(len(lines)) if output(i) and output(i)[2] == name), None)
 if verb == "read":
-    m = key.search(code(lines[at])) if at is not None else None
-    print(m.group(2) if m else "")
+    m = findkey(at) if at is not None else None
+    print(m[2] if m else "")
     sys.exit(0)
 if os.path.islink(path) or not re.fullmatch(r"preferred|[0-9]{1,5}x[0-9]{1,5}@[0-9]{1,4}(\.[0-9]{1,6})?", mode):
     sys.exit(1)
-if at is not None and re.search(r"[{,;\s]mode\s*=", code(lines[at])) and not key.search(code(lines[at])):
+if at is not None and unquoted(at):
+    sys.exit(1)
+# every hl.monitor call (followed across lines to its closing parenthesis): one naming the panel that is not the rule
+# found is a rule this does not understand
+other, i = False, 0
+while i < len(lines):
+    m = re.search(r"(?<![\w.])hl\.monitor\s*\(", info[i][0])
+    if not m:
+        i += 1; continue
+    j, d, col, vals = i, 0, m.end() - 1, []
+    while j < len(lines):
+        seg = info[j][0][col:]
+        vals += [s[2] for s in info[j][1] if s[0] >= col]
+        for ch in seg:
+            d += (ch == "(") - (ch == ")")
+            if d == 0: break
+        if d <= 0: break
+        j, col = j + 1, 0
+    if name in vals and i != at:
+        other = True
+    i = j + 1
+if at is None and other:
     sys.exit(1)
 if at is None and mode == "preferred":
+    for i in range(len(lines)):
+        o = output(i)
+        if o and o[2] == "" and (unquoted(i) or (findkey(i) and findkey(i)[2] != "preferred")):
+            sys.exit(1)
     sys.exit(0)
-if at is not None and key.search(code(lines[at])):
-    lines[at] = key.sub(lambda m: m.group(1) + mode + m.group(3), lines[at], count=1)
+m = findkey(at) if at is not None else None
+if m:
+    lines[at] = lines[at][:m[0] + 1] + mode + lines[at][m[1]:]
 elif at is not None:
-    lines[at] = re.sub(r"(output\s*=\s*\"" + re.escape(name) + "\")", lambda m: m.group(1) + ", mode = \"" + mode + "\"",
-                       lines[at], count=1)
+    o = output(at)
+    lines[at] = lines[at][:o[1] + 1] + ", mode = \"" + mode + "\"" + lines[at][o[1] + 1:]
 else:
-    has = any(re.match(r"^\s*local\s+omarchy_monitor_scale\s*=", l) for l in lines)
+    has = any(re.match(r"^\s*local\s+omarchy_monitor_scale\s*=", info[k][0]) for k in range(len(lines)))
     while lines and lines[-1] == "":
         lines.pop()
     lines += ["", "-- Omamobile: the panel refresh rate, set in Settings > Display (the mode)",
