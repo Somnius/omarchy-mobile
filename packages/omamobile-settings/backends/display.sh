@@ -138,11 +138,14 @@ default_rate() { local d; d=$(read_rate "$default_file"); [[ -n $d && ,$rates, =
 # defines that, so the scale stays in one place; else the live scale). The catch-all rule (output = "") is never given
 # a mode: it also covers a docked monitor. Comments ("--" and --[[ ]] / --[==[ ]==] blocks, across lines) are ignored,
 # strings ("..." and '...', with backslash escapes) are never read as keys or comments, and keys in nested tables do
-# not count. A mode not written as a string is left alone (write fails). With no panel rule, an hl.monitor call that
-# names the panel some other way (a multi-line call, say) makes a write fail rather than add a second rule; and
-# "preferred" writes nothing (that is what Hyprland does anyway), unless the catch-all sets another mode: write fails.
-# A link (a dotfile setup) or a missing file is never written: write fails then. The write goes to a file
-# next to it, renamed over it.
+# not count; only the first hl.monitor table on a line is read or edited. A mode not written as a string is left alone
+# (write fails). With no panel rule, an hl.monitor call whose top-level output is the panel written some other way (a
+# multi-line call, or a later call on a line) makes a write fail rather than add a second rule; and "preferred" writes nothing (that is what
+# Hyprland does anyway), unless a catch-all call (one line or several) sets another mode: write fails. Not understood
+# (a rule written so is not found or may be misread): hl.monitor {..} without parentheses, Lua long strings ([[ ]]),
+# values built by concatenation or held in variables, numeric escapes (\ddd, \x, \u) in strings, and hl.monitor
+# reached under another name (an alias). A link (a dotfile setup) or a missing file is never written: write fails
+# then. The write goes to a file next to it, renamed over it.
 mlua() {
   /usr/bin/python3 -I -c '
 import os, re, sys, tempfile
@@ -189,7 +192,9 @@ def top(i, k):
     for m in re.finditer(r"[{}]|(?<![\w.])" + k + r"\s*=(?!=)\s*", b):
         t = m.group(0)
         if t == "{": d += 1
-        elif t == "}": d -= 1
+        elif t == "}":
+            d -= 1
+            if d == 0: break
         elif d == 1: out.append(m.end())
     return out
 def strat(i, p):
@@ -209,32 +214,40 @@ if os.path.islink(path) or not re.fullmatch(r"preferred|[0-9]{1,5}x[0-9]{1,5}@[0
     sys.exit(1)
 if at is not None and unquoted(at):
     sys.exit(1)
-# every hl.monitor call (followed across lines to its closing parenthesis): one naming the panel that is not the rule
-# found is a rule this does not understand
-other, i = False, 0
+# every hl.monitor call, followed across lines to its closing parenthesis, with the string values of its table
+# top-level output and mode keys (and whether a top-level mode is not a string): a call whose output is the panel and
+# that is not the rule found is a rule this does not understand
+calls, i, c0 = [], 0, 0
 while i < len(lines):
-    m = re.search(r"(?<![\w.])hl\.monitor\s*\(", info[i][0])
+    m = re.compile(r"(?<![\w.])hl\.monitor\s*\(").search(info[i][0], c0)
     if not m:
-        i += 1; continue
-    j, d, col, vals = i, 0, m.end() - 1, []
+        i, c0 = i + 1, 0; continue
+    j, col, par, br, acc, outs, modes, unq = i, m.end() - 1, 0, 0, "", [], [], False
     while j < len(lines):
-        seg = info[j][0][col:]
-        vals += [s[2] for s in info[j][1] if s[0] >= col]
-        for ch in seg:
-            d += (ch == "(") - (ch == ")")
-            if d == 0: break
-        if d <= 0: break
-        j, col = j + 1, 0
-    if name in vals and i != at:
-        other = True
-    i = j + 1
-if at is None and other:
+        b, starts = info[j][0], {s[0]: s[2] for s in info[j][1]}
+        p = col
+        while p < len(b):
+            ch = b[p]
+            if br == 1 and not ch.isspace() and ch != "=":
+                key = re.search(r"(?<![\w.])(output|mode)\s*=(?!=)\s*$", acc)
+                if key and p in starts:
+                    (outs if key.group(1) == "output" else modes).append(starts[p])
+                elif key and key.group(1) == "mode":
+                    unq = True
+            acc += ch
+            par += (ch == "(") - (ch == ")")
+            br += (ch == "{") - (ch == "}")
+            if par == 0: break
+            p += 1
+        if par <= 0: break
+        acc += "\n"; j, col = j + 1, 0
+    calls.append((i, outs, modes, unq))
+    i, c0 = (j, p + 1) if par <= 0 else (j + 1, 0)
+if at is None and any(name in c[1] for c in calls):
     sys.exit(1)
 if at is None and mode == "preferred":
-    for i in range(len(lines)):
-        o = output(i)
-        if o and o[2] == "" and (unquoted(i) or (findkey(i) and findkey(i)[2] != "preferred")):
-            sys.exit(1)
+    if any("" in o and (u or any(x != "preferred" for x in md)) for _, o, md, u in calls):
+        sys.exit(1)
     sys.exit(0)
 m = findkey(at) if at is not None else None
 if m:
