@@ -42,7 +42,7 @@ eq "$(run set refresh 60)" '{"brightness":50,"refresh":60,"rates":[60,120],"save
 # one line added for the panel, with Omarchy's scale variable; the rest of the file, the catch-all and the
 # commented example included, unchanged
 eq "$(tail -n 1 "$ml")" 'hl.monitor({ output = "DSI-1", mode = "1344x2992@60.00", position = "auto", scale = omarchy_monitor_scale })'
-eq "$(head -n 11 "$ml" | cmp - "$tmp/ml.before" && echo same)" same
+eq "$(head -n "$(wc -l < "$tmp/ml.before")" "$ml" | cmp - "$tmp/ml.before" && echo same)" same
 eq "$(grep -c 'output = ""' "$ml") $(grep -c 'mode = "preferred"' "$ml")" "1 1"
 [[ ! -e $rf ]] || { echo "FAIL: the old rate file was written" >&2; exit 1; }
 # a second set changes that line's mode only, adds nothing
