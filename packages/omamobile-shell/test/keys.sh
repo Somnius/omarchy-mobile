@@ -30,7 +30,9 @@ chmod +x "$t"/bin/*
 # from this fake sysfs, never from the machine the test runs on.
 mkdir -p "$t/sys/class/backlight/panel" "$t/sys/class/drm/card0-DSI-1"
 echo 0 >"$t/sys/class/backlight/panel/bl_power"; echo On >"$t/sys/class/drm/card0-DSI-1/dpms"; echo connected >"$t/sys/class/drm/card0-DSI-1/status"
-export PATH="$t/bin:$PATH" XDG_RUNTIME_DIR="$t/run" OMAMOBILE_KEYS_SYSFS="$t/sys"
+# Settings' display backend, which a wake runs to put the refresh rate back
+printf '#!/bin/bash\necho "display $*" >>"%s"\n' "$log" >"$t/display.sh"
+export PATH="$t/bin:$PATH" XDG_RUNTIME_DIR="$t/run" OMAMOBILE_KEYS_SYSFS="$t/sys" OMAMOBILE_DISPLAY_BACKEND="$t/display.sh"
 keys() { bash "$here/bin/omamobile-keys" "$@"; }
 fail() { printf 'not ok - %s\n' "$1" >&2; cat "$log" >&2 2>/dev/null; exit 1; }
 reset() { : >"$log"; rm -rf "$t/run/omamobile-keys"; }
@@ -215,6 +217,17 @@ done
 grep -qE "omarchy-system-lock|lock dark|omamobile-sleepd" "$log" && fail "a double tap never locks or sleeps"
 [[ ! -e $t/run/omamobile-keys/power-wake ]] || fail "a double tap doesn't swallow the next power press"
 echo "ok - double tap: wakes a dark screen, locked or not, and leaves a lit one alone"
+
+# Every wake sends the chosen refresh rate again (display.sh apply, in the
+# background): DPMS on brings back the mode Hyprland holds, not the rule's.
+for locked in true false; do
+  echo $locked >"$t/locked"; echo false >"$t/dpms"
+  tap2; for _ in $(seq 20); do grep -q "display apply" "$log" && break; sleep 0.1; done
+  [[ $(grep -c "display apply" "$log") == 1 ]] || fail "a wake (locked $locked) applies the refresh rate once"
+  echo true >"$t/dpms"; tap2; sleep 0.3
+  grep -q "display apply" "$log" && fail "a lit screen (locked $locked) leaves the refresh rate alone"
+done
+echo "ok - a wake puts the chosen refresh rate back"
 
 # The screen gone dark while unlocked (omamobile-doubletap tells): it locks,
 # and the new lock hears it is dark, so a touch on the dark screen reaches
