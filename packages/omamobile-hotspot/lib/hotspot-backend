@@ -67,7 +67,7 @@ state() {
   if [[ $share == on && $vpn == on ]]; then
     note="Devices' traffic goes only through the VPN. Devices need PMF (802.11w) to join."
     # no DNS server in the applied state (its third field): say why client DNS is dead
-    [[ -z $(awk '{ print $3 }' "$RUN/vpn-state" 2>/dev/null) ]] && note="Devices' traffic goes only through the VPN. They get no DNS from the phone until the VPN's DNS server is known. Devices need PMF (802.11w) to join."
+    [[ -z $(cut -d' ' -f3 "$RUN/vpn-state" 2>/dev/null) ]] && note="Devices' traffic goes only through the VPN. They get no DNS from the phone until the VPN's DNS server is known. Devices need PMF (802.11w) to join."
   elif [[ $share == on ]]; then note="No VPN is up: devices have no internet until it connects."; fi
   printf '{"backend":"hotspot-ap","hotspot":"%s","vpn":"%s","share":"%s","share_available":%s,"prefer_share":%s,"all_traffic_available":false,"all_traffic":false,"editable":%s,"ssid":%s,"psk":%s,"clients":%s,"uplink_note":%s}\n' \
     "$hotspot" "$vpn" "$share" "$avail" "$pref" "$editable" "$(json_str "$ssid")" "$(json_str "$psk")" "${clients:-0}" "$(json_str "$note")"

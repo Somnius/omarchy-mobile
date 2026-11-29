@@ -86,6 +86,7 @@ touch "$tmp/run/vpn-state"
 s=$(be state); [[ $(field share <<< "$s") == on && $(field vpn <<< "$s") == off && $(field uplink_note <<< "$s") == "No VPN is up"* ]] || fail "share on without a VPN"
 touch "$ST/wg"; s=$(be state); [[ $(field vpn <<< "$s") == on && $(field uplink_note <<< "$s") == *"only through the VPN"* && $(field uplink_note <<< "$s") == *"no DNS from the phone"* ]] || fail "share on with wg0"
 echo "wg0 10.42.0.0/24 10.2.0.1" > "$tmp/run/vpn-state"; s=$(be state); [[ $(field uplink_note <<< "$s") == *"only through the VPN"* && $(field uplink_note <<< "$s") != *"no DNS"* ]] || fail "no-DNS note while the VPN's DNS is known"
+echo "wg0  10.2.0.1" > "$tmp/run/vpn-state"; s=$(be state); [[ $(field uplink_note <<< "$s") != *"no DNS"* ]] || fail "no-DNS note while the DNS is known and the subnet is still empty"
 : > "$tmp/run/vpn-state"
 # off while running: choice gone, the unit stopped; alltraffic is the same switch
 : > "$ST/log"; [[ $(be share off) == "ok: Share VPN off" ]] || fail "share off"
