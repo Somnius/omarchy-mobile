@@ -43,8 +43,9 @@
 # before the profile goes up, refreshed each poll (a VPN that comes, goes or changes link), taken away by down after
 # ap0 is gone; a share that can't be applied stops the hotspot rather than run without it. Needs nft (nftables).
 # Client DNS: sent (DNAT) to the VPN link's DNS server when NetworkManager knows one, so it is forwarded and under the
-# kill switch. Limit: a VPN without a known DNS server leaves DNS with dnsmasq (the phone's resolver); when such a VPN
-# drops, the DNS drop comes with the next poll (<= 5 s). A systemctl that doesn't answer never reads as "off".
+# kill switch. With a VPN whose DNS server NetworkManager doesn't know (wg-quick, say), client DNS is dropped, as with
+# no VPN up: the clients get no DNS from the phone until the VPN's server is known. A systemctl that doesn't answer
+# never reads as "off".
 # Client isolation (always, not a switch): the clients reach the internet through the uplink and the phone only for
 # DHCP and DNS, never the phone's other networks (the home LAN), the phone itself, or each other. Own nftables table
 # inet omamobile_hotspot_iso, in place before the profile goes up, refreshed each poll, taken away by down after ap0 is
@@ -250,12 +251,11 @@ vpn_rules() {
   else
     printf '    iifname "%s" drop\n    oifname "%s" drop\n  }\n' "$AP" "$AP"
   fi
-  # DNS to the phone itself is dropped with or without a tunnel: with one whose DNS server is known the DNAT below has
-  # already sent it on (prerouting), and when the tunnel goes, the phone's dnsmasq is closed at once, not at the poll
-  if [[ -z $v || -n $dns ]]; then
-    printf '  chain input_ap {\n    type filter hook input priority -10; policy accept;\n'
-    printf '    iifname "%s" meta l4proto { tcp, udp } th dport 53 drop\n  }\n' "$AP"
-  fi
+  # DNS to the phone itself is always dropped: with a tunnel whose DNS server is known the DNAT below has already sent
+  # it on (prerouting); with no tunnel, or one whose DNS server isn't known, the clients get no DNS from the phone
+  # (dnsmasq's upstream queries would leave around the tunnel)
+  printf '  chain input_ap {\n    type filter hook input priority -10; policy accept;\n'
+  printf '    iifname "%s" meta l4proto { tcp, udp } th dport 53 drop\n  }\n' "$AP"
   if [[ -n $v && -n $dns ]]; then
     printf '  chain prerouting_ap {\n    type nat hook prerouting priority -110; policy accept;\n'
     printf '    iifname "%s" meta l4proto { tcp, udp } th dport 53 dnat ip to %s\n  }\n' "$AP" "$dns"
