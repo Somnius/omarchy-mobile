@@ -140,7 +140,8 @@ default_rate() { local d; d=$(read_rate "$default_file"); [[ -n $d && ,$rates, =
 # strings ("..." and '...', with backslash escapes) are never read as keys or comments, and keys in nested tables do
 # not count; only the first hl.monitor table on a line is read or edited. A mode not written as a string is left alone
 # (write fails). With no panel rule, an hl.monitor call whose top-level output is the panel written some other way (a
-# multi-line call, a call whose parenthesis is on a later line, or a later call on a line) makes a write fail rather than add a second rule; and "preferred" writes nothing (that is what
+# multi-line call or a later call on a line) makes a write fail rather than add a second rule; a call whose ( or { is on a
+# later line than hl.monitor makes any mode write fail; and "preferred" writes nothing (that is what
 # Hyprland does anyway), unless a catch-all call (one line or several) sets another mode: write fails. Not understood
 # (a rule written so is not found or may be misread): hl.monitor {..} without parentheses, Lua long strings ([[ ]]),
 # values built by concatenation or held in variables, numeric escapes (\ddd, \x, \u) in strings, and hl.monitor
@@ -214,9 +215,6 @@ if os.path.islink(path) or not re.fullmatch(r"preferred|[0-9]{1,5}x[0-9]{1,5}@[0
     sys.exit(1)
 if at is not None and unquoted(at):
     sys.exit(1)
-# a line whose code ends with hl.monitor (its parenthesis on a later line) is a call the walker below cannot follow
-if any(re.search(r"(?<![\w.])hl\.monitor\s*$", b) for b, _ in info):
-    sys.exit(1)
 # every hl.monitor call, followed across lines to its closing parenthesis, with the string values of its table
 # top-level output and mode keys (and whether a top-level mode is not a string): a call whose output is the panel and
 # that is not the rule found is a rule this does not understand, and so is a mode of the rule found that is not on its
@@ -256,6 +254,13 @@ if at is None and mode == "preferred":
     if any("" in o and (u or any(x != "preferred" for x in md)) for _, o, md, u in calls):
         sys.exit(1)
     sys.exit(0)
+# a line whose code ends with hl.monitor and whose next code starts with ( or { is a call split across lines that the
+# walker above cannot follow (an alias such as local m = hl.monitor is not a call)
+for k, (b, _) in enumerate(info):
+    if re.search(r"(?<![\w.])hl\.monitor\s*$", b):
+        rest = "".join(x[0] for x in info[k + 1:]).lstrip()
+        if rest[:1] in ("(", "{"):
+            sys.exit(1)
 m = findkey(at) if at is not None else None
 if m:
     lines[at] = lines[at][:m[0] + 1] + mode + lines[at][m[1]:]
