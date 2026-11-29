@@ -216,7 +216,8 @@ if at is not None and unquoted(at):
     sys.exit(1)
 # every hl.monitor call, followed across lines to its closing parenthesis, with the string values of its table
 # top-level output and mode keys (and whether a top-level mode is not a string): a call whose output is the panel and
-# that is not the rule found is a rule this does not understand
+# that is not the rule found is a rule this does not understand, and so is a mode of the rule found that is not on its
+# first line; only the last 256 characters before a value are looked at for its key
 calls, i, c0 = [], 0, 0
 while i < len(lines):
     m = re.compile(r"(?<![\w.])hl\.monitor\s*\(").search(info[i][0], c0)
@@ -234,16 +235,19 @@ while i < len(lines):
                     (outs if key.group(1) == "output" else modes).append(starts[p])
                 elif key and key.group(1) == "mode":
                     unq = True
-            acc += ch
+            acc = (acc + ch)[-256:]
             par += (ch == "(") - (ch == ")")
             br += (ch == "{") - (ch == "}")
             if par == 0: break
             p += 1
         if par <= 0: break
-        acc += "\n"; j, col = j + 1, 0
+        acc = (acc + "\n")[-256:]; j, col = j + 1, 0
     calls.append((i, outs, modes, unq))
     i, c0 = (j, p + 1) if par <= 0 else (j + 1, 0)
-if at is None and any(name in c[1] for c in calls):
+me = next((k for k, c in enumerate(calls) if c[0] == at), None)
+if any(name in c[1] for k, c in enumerate(calls) if k != me):
+    sys.exit(1)
+if me is not None and (calls[me][3] or len(calls[me][2]) != len(top(at, "mode"))):
     sys.exit(1)
 if at is None and mode == "preferred":
     if any("" in o and (u or any(x != "preferred" for x in md)) for _, o, md, u in calls):
