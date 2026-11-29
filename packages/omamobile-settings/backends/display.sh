@@ -135,7 +135,9 @@ default_rate() { local d; d=$(read_rate "$default_file"); [[ -n $d && ,$rates, =
 # clamshell script reads too). "mlua read" prints that rule's mode ("" without one); "mlua write MODE" sets it,
 # changing only the mode's value and keeping the rest of the line, or adds one line for the panel at the end (scale =
 # omarchy_monitor_scale when the file defines that, so the scale stays in one place; else the live scale). The
-# catch-all rule (output = "") is never given a mode: it also covers a docked monitor. A link (a dotfile setup) or a
+# catch-all rule (output = "") is never given a mode: it also covers a docked monitor. Only the code before a "--"
+# comment counts; a mode not written as a double-quoted string is left alone (write fails), and "preferred" with no
+# panel rule writes nothing (that is what Hyprland does anyway). A link (a dotfile setup) or a
 # missing file is never written: write fails then. The write goes to a file next to it, renamed over it.
 mlua() {
   /usr/bin/python3 -I -c '
@@ -148,14 +150,19 @@ try:
         lines = f.read().split("\n")
 except (OSError, UnicodeDecodeError):
     sys.exit(0 if verb == "read" else 1)
-at = next((i for i, l in enumerate(lines) if rule.match(l)), None)
+code = lambda l: l.split("--", 1)[0]
+at = next((i for i, l in enumerate(lines) if rule.match(code(l))), None)
 if verb == "read":
-    m = key.search(lines[at]) if at is not None else None
+    m = key.search(code(lines[at])) if at is not None else None
     print(m.group(2) if m else "")
     sys.exit(0)
 if os.path.islink(path) or not re.fullmatch(r"preferred|[0-9]{1,5}x[0-9]{1,5}@[0-9]{1,4}(\.[0-9]{1,6})?", mode):
     sys.exit(1)
-if at is not None and key.search(lines[at]):
+if at is not None and re.search(r"[{,;\s]mode\s*=", code(lines[at])) and not key.search(code(lines[at])):
+    sys.exit(1)
+if at is None and mode == "preferred":
+    sys.exit(0)
+if at is not None and key.search(code(lines[at])):
     lines[at] = key.sub(lambda m: m.group(1) + mode + m.group(3), lines[at], count=1)
 elif at is not None:
     lines[at] = re.sub(r"(output\s*=\s*\"" + re.escape(name) + "\")", lambda m: m.group(1) + ", mode = \"" + mode + "\"",
