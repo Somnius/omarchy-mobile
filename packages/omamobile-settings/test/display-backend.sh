@@ -62,7 +62,7 @@ run set refresh 60 >/dev/null
 eq "$(tail -n 1 "$ml")" 'hl.monitor({ output = "DSI-1", mode = "1344x2992@60.00", position = "auto", scale = 3.2 })'
 template; mv "$ml" "$tmp/real.lua"; ln -s "$tmp/real.lua" "$ml"
 eq "$(run set refresh 60)" '{"error":"could not save the choice in monitors.lua","brightness":50,"refresh":60,"rates":[60,120],"saved":0,"default":0}'
-[[ -L $ml ]] && ! grep -v -- '^--' "$tmp/real.lua" | grep -q 'output = "DSI-1"' || { echo "FAIL: a linked monitors.lua was written" >&2; exit 1; }
+[[ -L $ml ]] && ! grep -v -- '^--' "$tmp/real.lua" | grep -c 'output = "DSI-1"' >/dev/null || { echo "FAIL: a linked monitors.lua was written" >&2; exit 1; }
 rm "$ml"
 eq "$(run set refresh 60)" '{"error":"could not save the choice in monitors.lua","brightness":50,"refresh":60,"rates":[60,120],"saved":0,"default":0}'
 template
@@ -143,6 +143,66 @@ grep -qF 'hl.monitor({ output = "DSI-1", mode = "1344x2992@60.00", position = "a
 template; echo 'hl.monitor({ output = "DSI-1", mode = m, scale = 3 })' >> "$ml"; cp "$ml" "$tmp/ml.before"
 run set refresh 60 >/dev/null || true
 cmp -s "$ml" "$tmp/ml.before" || { echo "FAIL: an unquoted mode was edited" >&2; exit 1; }
+# a "--" or a key inside a string is not a comment or a key
+template; echo 'hl.monitor({ output = "DSI-1", label = "a--b", mode = "preferred", scale = 3 })' >> "$ml"
+run set refresh 60 >/dev/null
+eq "$(tail -n 1 "$ml")" 'hl.monitor({ output = "DSI-1", label = "a--b", mode = "1344x2992@60.00", scale = 3 })'
+eq "$(grep -c 'mode = ' "$ml")" 3
+template; echo 'hl.monitor({ output = "DSI-1", note = "mode = auto", scale = 3 })' >> "$ml"
+eq "$(run set refresh 60)" '{"brightness":50,"refresh":60,"rates":[60,120],"saved":60,"default":0}'
+eq "$(tail -n 1 "$ml")" 'hl.monitor({ output = "DSI-1", mode = "1344x2992@60.00", note = "mode = auto", scale = 3 })'
+template; echo 'hl.monitor({ output = "DSI-1", note = "x, mode = \"y\"", scale = 3 })' >> "$ml"
+run set refresh 60 >/dev/null
+eq "$(tail -n 1 "$ml")" 'hl.monitor({ output = "DSI-1", mode = "1344x2992@60.00", note = "x, mode = \"y\"", scale = 3 })'
+# a write that must fail and leave monitors.lua as it was: refuses ARG LINE...(appended to the template)
+refuses() {
+  local arg=$1 out; shift; template; printf '%s\n' "$@" >> "$ml"; cp "$ml" "$tmp/ml.before"
+  out=$(run set refresh "$arg") || true
+  [[ $out == '{"error":"could not save the choice in monitors.lua",'* ]] || { echo "FAIL: $arg with '$*': $out" >&2; exit 1; }
+  cmp -s "$ml" "$tmp/ml.before" || { echo "FAIL: $arg with '$*' wrote" >&2; exit 1; }
+}
+# Default with no panel rule fails, writing nothing, when the catch-all sets another mode (also single-quoted, also
+# output = '') or the panel is named some other way
+for extra in "s/mode = \"preferred\"/mode = \"1344x2992@60.00\"/" "s/mode = \"preferred\"/mode = m/" \
+    "s/mode = \"preferred\"/mode = '1344x2992@60.00'/" "s/output = \"\", mode = \"preferred\"/output = '', mode = 'x'/" \
+    '$a hl.monitor({\n  output = "DSI-1",\n  mode = "x" })'; do
+  template; sed -i "$extra" "$ml"; cp "$ml" "$tmp/ml.before"
+  out=$(run set refresh preferred) || true
+  [[ $out == '{"error":"could not save the choice in monitors.lua",'* ]] || { echo "FAIL: Default with '$extra': $out" >&2; exit 1; }
+  cmp -s "$ml" "$tmp/ml.before" || { echo "FAIL: Default with '$extra' wrote" >&2; exit 1; }
+done
+# a rate is not added as a second rule beside one it does not understand
+refuses 60 'hl.monitor({' '  output = "DSI-1",' '  mode = "x" })'
+refuses 60 "hl.monitor({ output = 'DSI-1', mode = m })"
+# single-quoted strings: the name, the mode, and "--" or '"' inside them
+template; echo "hl.monitor({ output = 'DSI-1', mode = 'preferred', label = 'a--b', note = 'say \"hi' })" >> "$ml"
+run set refresh 60 >/dev/null
+eq "$(tail -n 1 "$ml")" "hl.monitor({ output = 'DSI-1', mode = '1344x2992@60.00', label = 'a--b', note = 'say \"hi' })"
+eq "$(run get)" '{"brightness":50,"refresh":120,"rates":[60,120],"saved":60,"default":0}'
+template; echo "hl.monitor({ output = 'DSI-1', mode = 'preferred' })" >> "$ml"; cp "$ml" "$tmp/ml.before"
+eq "$(run set refresh preferred)" '{"brightness":50,"refresh":120,"rates":[60,120],"saved":0,"default":0}'
+cmp -s "$ml" "$tmp/ml.before" || { echo "FAIL: a preferred single-quoted rule was rewritten" >&2; exit 1; }
+# a key inside a single-quoted string, an escaped backslash, and a nested table's mode are not the rule's mode
+template; echo "hl.monitor({ output = \"DSI-1\", desc = 'mode = \"old\"', path = \"a\\\\\", extra = { mode = \"z\" }, scale = 3 })" >> "$ml"
+run set refresh 60 >/dev/null
+eq "$(tail -n 1 "$ml")" "hl.monitor({ output = \"DSI-1\", mode = \"1344x2992@60.00\", desc = 'mode = \"old\"', path = \"a\\\\\", extra = { mode = \"z\" }, scale = 3 })"
+# a rule inside a block comment is not read or written
+template; printf '%s\n' '--[[' 'hl.monitor({ output = "DSI-1", mode = "1344x2992@120.00" })' ']]' \
+  '--[==[ hl.monitor({ output = "DSI-1", mode = "1344x2992@120.00" }) ]==]' >> "$ml"
+eq "$(run get)" '{"brightness":50,"refresh":120,"rates":[60,120],"saved":0,"default":0}'
+run set refresh 60 >/dev/null
+eq "$(tail -n 1 "$ml")" 'hl.monitor({ output = "DSI-1", mode = "1344x2992@60.00", position = "auto", scale = omarchy_monitor_scale })'
+eq "$(grep -c '@120.00' "$ml")" 2
+# another monitor whose name starts the same (DSI-10) and a workspace rule naming the panel are not panel rules
+template; printf '%s\n' 'hl.monitor({ output = "DSI-10", mode = "1344x2992@120.00" })' \
+  'hl.workspace_rule({ workspace = "1", monitor = "DSI-1" })' >> "$ml"
+eq "$(run get)" '{"brightness":50,"refresh":120,"rates":[60,120],"saved":0,"default":0}'
+cp "$ml" "$tmp/ml.before"
+eq "$(run set refresh preferred)" '{"brightness":50,"refresh":120,"rates":[60,120],"saved":0,"default":0}'
+cmp -s "$ml" "$tmp/ml.before" || { echo "FAIL: Default wrote with DSI-10 / a workspace rule" >&2; exit 1; }
+run set refresh 60 >/dev/null
+eq "$(tail -n 1 "$ml")" 'hl.monitor({ output = "DSI-1", mode = "1344x2992@60.00", position = "auto", scale = omarchy_monitor_scale })'
+eq "$(grep -c 'DSI-10", mode = "1344x2992@120.00"' "$ml")" 1
 # the page offers Default (set refresh preferred) and marks the saved choice
 grep -q '"set", "refresh", "preferred"' "$src/app/DisplayPage.qml" || { echo "FAIL: no Default button" >&2; exit 1; }
 grep -q 'highlighted: page.saved === modelData' "$src/app/DisplayPage.qml" || { echo "FAIL: saved choice not marked" >&2; exit 1; }
@@ -205,7 +265,7 @@ grep -q reload "$TLOG/evals" && { echo "FAIL: a reload was sent" >&2; exit 1; }
 # nudged
 reset; touch "$TLOG/stuck"
 eq "$(rreal set refresh 60)" '{"error":"the screen did not take the rate","brightness":50,"refresh":120,"rates":[60,120],"saved":0,"default":0}'
-grep -v -- '^--' "$ml" | grep -q 'output = "DSI-1"' && { echo "FAIL: a rate that did not take was saved" >&2; exit 1; }
+grep -v -- '^--' "$ml" | grep -c 'output = "DSI-1"' >/dev/null && { echo "FAIL: a rate that did not take was saved" >&2; exit 1; }
 eq "$(grep -c eval "$TLOG/evals") $(grep -c '@60.001' "$TLOG/evals")" "2 1"
 # Hyprland holding the 60 rule while the panel runs 120: the nudged rule puts 60 back
 reset; touch "$TLOG/samerule"
