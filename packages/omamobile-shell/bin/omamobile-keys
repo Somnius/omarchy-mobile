@@ -98,13 +98,25 @@ screensaver_up() {
 # Hyprland's DPMS on commits the mode it holds for the panel and applies no
 # monitor rule, and that mode was 120 Hz on the 8 Pro with the device default
 # at 60 (Hyprland 0.57, aquamarine's "Modesetting DSI-1 with ...@120" at each
-# wake). In the background, so the wake isn't held up: display.sh apply sends
-# nothing when the panel already runs the rate, runs one at a time (its lock)
-# and retries once at most. OMAMOBILE_DISPLAY_BACKEND is for the tests.
+# wake). In the background, so the wake isn't held up. display.sh apply gives
+# up at once while Hyprland still reports the screen off, so this first waits
+# up to 2 s for dpmsStatus to say on, then runs apply once, or nothing if the
+# screen stays off; apply sends nothing when the panel already runs the rate,
+# runs one at a time (its lock) and retries once at most. omamobile-call-watch
+# runs it too (omamobile-keys refresh-rate). It closes fd 9, serially's lock,
+# so the next press never waits for it. OMAMOBILE_DISPLAY_BACKEND is for the
+# tests.
+screen_reports_on() {
+  hyprctl monitors -j 2>/dev/null | grep -Eq '"dpmsStatus": *true'
+}
 refresh_back() {
   local f=${OMAMOBILE_DISPLAY_BACKEND:-/usr/lib/omamobile-settings/backends/display.sh}
   [[ -r $f ]] || return 0
-  ( out=$(bash "$f" apply 2>&1) || logger -t omamobile-display "apply after a wake failed: $out" ) </dev/null >/dev/null 2>&1 &
+  (
+    for _ in $(seq 20); do screen_reports_on && break; sleep 0.1; done
+    screen_reports_on || exit 0
+    out=$(bash "$f" apply 2>&1) || logger -t omamobile-display "apply after a wake failed: $out"
+  ) </dev/null >/dev/null 2>&1 9>&- &
 }
 
 # Light the locked display: first the lock's own wake, as a touch on the lock
@@ -579,6 +591,10 @@ case "${1:-}" in
       if locked && screen_off; then wake_locked; fi
     # The quick check (a file read), as the press's own wake.
     elif panel_dark "$(omarchy-hw-display 2>/dev/null)" || screen_off; then serially wake_locked; fi
+    ;;
+  refresh-rate)
+    # omamobile-call-watch, after it lit the screen for a call
+    refresh_back
     ;;
   double-tap)
     # omamobile-doubletap: a double tap on the touchscreen. Only a dark
