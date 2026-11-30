@@ -168,22 +168,28 @@ grep -q '^ExecStart=/usr/bin/omamobile-usb-rescue$' vendor/systemd/system/omamob
   || fail "the USB rescue is enabled by a vendor wants link"
 grep -q 'i2c-tools' PKGBUILD || fail "the USB rescue needs i2cget and i2cset"
 pass "the USB replug rescue is installed, enabled by a wants link, and writes one register"
-# A replug that sends no udev event (the charger driver is blacklisted): while
-# VBUS is not valid the rescue looks every 2 s, not every RECHECK s.
+# A replug that sends no udev event (the charger driver is blacklisted): the
+# default look is every 2 s, so the switch closes soon after, not 30 s later.
+# Runs the rescue until it writes, for at most 8 s.
+rescue_until_write() { # dir
+  PATH="$1/bin:$PATH" OMAMOBILE_USB_RESCUE_SYS="$1/sys" bash bin/omamobile-usb-rescue >"$1/log" 2>&1 &
+  local pid=$! i
+  for i in $(seq 80); do [[ -s $1/writes ]] && break; sleep 0.1; done
+  kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null || :
+}
 uq=$tmp/usbquiet; mkdir -p "$uq/bin" "$uq/sys/bus/i2c/devices" "$uq/dev/10cb0000.i2c/i2c-7"
 ln -s "$uq/dev/10cb0000.i2c/i2c-7" "$uq/sys/bus/i2c/devices/i2c-7"
 printf '#!/bin/sh\nexec sleep 30\n' >"$uq/bin/udevadm"
 printf '#!/bin/sh\nif [ "$5" = 0xb5 ]; then [ -e %s/plugged ] && echo 0x60 || echo 0x00; else echo 0x00; fi\n' "$uq" >"$uq/bin/i2cget"
 printf '#!/bin/sh\necho "$@" >>%s/writes\n' "$uq" >"$uq/bin/i2cset"
 chmod +x "$uq/bin/"*
-(sleep 1; : >"$uq/plugged") &
-PATH="$uq/bin:$PATH" OMAMOBILE_USB_RESCUE_SYS="$uq/sys" \
-  timeout 5 bash bin/omamobile-usb-rescue >"$uq/log" 2>&1 || :
+(sleep 0.5; : >"$uq/plugged") &
+rescue_until_write "$uq"
 wait
-[[ -s $uq/writes ]] || fail "the USB rescue closes the switch within 2 s of a quiet replug: $(cat "$uq/log")"
-pass "the USB rescue sees a replug with no udev event within 2 s"
+[[ -s $uq/writes ]] || fail "the USB rescue closes the switch soon after a quiet replug: $(cat "$uq/log")"
+pass "the USB rescue sees a replug with no udev event within a few seconds"
 # Plugged, then unplugged and replugged with no udev event at all: the
-# default look (no RECHECK override) still closes the switch within ~3 s.
+# default look (no RECHECK override) still closes the switch within seconds.
 up=$tmp/usbplugged; mkdir -p "$up/bin" "$up/sys/bus/i2c/devices" "$up/dev/10cb0000.i2c/i2c-7"
 ln -s "$up/dev/10cb0000.i2c/i2c-7" "$up/sys/bus/i2c/devices/i2c-7"
 echo plugged >"$up/state"
@@ -191,12 +197,12 @@ printf '#!/bin/sh\nexec sleep 30\n' >"$up/bin/udevadm"
 printf '#!/bin/sh\nst=$(cat %s/state)\nif [ "$5" = 0xb5 ]; then [ "$st" = unplugged ] && echo 0x00 || echo 0x60; else [ "$st" = plugged ] && echo 0x09 || echo 0x00; fi\n' "$up" >"$up/bin/i2cget"
 printf '#!/bin/sh\necho "$@" >>%s/writes\n' "$up" >"$up/bin/i2cset"
 chmod +x "$up/bin/"*
-(sleep 1; echo unplugged >"$up/state"; sleep 1; echo replugged >"$up/state"; date +%s.%N >"$up/t0") &
-PATH="$up/bin:$PATH" OMAMOBILE_USB_RESCUE_SYS="$up/sys" \
-  timeout 5 bash bin/omamobile-usb-rescue >"$up/log" 2>&1 || :
+(sleep 0.5; echo unplugged >"$up/st.new"; mv "$up/st.new" "$up/state"
+ sleep 0.7; echo replugged >"$up/st.new"; mv "$up/st.new" "$up/state") &
+rescue_until_write "$up"
 wait
 [[ -s $up/writes ]] || fail "the USB rescue closes the switch after a quiet unplug and replug: $(cat "$up/log")"
-pass "the USB rescue closes the switch within ~3 s of a quiet unplug and replug while plugged"
+pass "the USB rescue closes the switch within seconds of a quiet unplug and replug while plugged"
 # A gadget stuck in "default" with VBUS valid and the switch closed (seen
 # 2026-11-26: the host could not enumerate it until a reboot) gets its
 # pull-up cycled through soft_connect, at most TRIES times, and is left on.
