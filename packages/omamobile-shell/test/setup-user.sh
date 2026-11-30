@@ -373,8 +373,29 @@ for c in 3:3.2 2:2; do
     grep -cx -- "--force-device-scale-factor=$want" "$hx/.config/$app-flags.conf" >/dev/null || fail "$app on an 8 Pro at ${c%%:*} has $want"
   done
 done
+# Factor 0.77 -> 0.72 on its own marker: a fresh 8 Pro with no markers at 3,
+# a phone whose scale marker the earlier build spent (Chromium still 0.77),
+# and a user's own 0.83 kept
+for c in fresh spent own; do
+  hx=$t/husky-factor-$c; mkdir -p "$hx/.config/hypr" "$hx/.config/omarchy/extensions" "$hx/.local/state/omarchy/done"
+  cp "$H"/.config/hypr/{looknfeel,autostart}.lua "$hx/.config/hypr/"
+  f0=0.77; s0=3
+  [[ $c == own ]] && f0=0.83
+  [[ $c == spent ]] && s0=3.2 && touch "$hx/.local/state/omarchy/done/"{omamobile-monitor-scale,omamobile-gdk-scale,omamobile-husky-scale-32}
+  printf 'local omarchy_gdk_scale = 3\nlocal omarchy_monitor_scale = %s\n' "$s0" >"$hx/.config/hypr/monitors.lua"
+  for app in grok-bot chromium; do echo "--force-device-scale-factor=$f0" >"$hx/.config/$app-flags.conf"; done
+  [[ $c == spent ]] && echo --force-device-scale-factor=0.72 >"$hx/.config/grok-bot-flags.conf"
+  RUN_HOME=$hx RUN_DT=$t/dt-zuma-husky RUN_DRM=$t/drm-1344x2992 run
+  grep -cx 'local omarchy_monitor_scale = 3.2' "$hx/.config/hypr/monitors.lua" >/dev/null || fail "8 Pro ($c) ends at 3.2"
+  want=0.72; [[ $c == own ]] && want=0.83
+  for app in grok-bot chromium; do
+    grep -cx -- "--force-device-scale-factor=$want" "$hx/.config/$app-flags.conf" >/dev/null || fail "$app on an 8 Pro ($c) has $want"
+  done
+  [[ -e $hx/.local/state/omarchy/done/omamobile-husky-factor-072 ]] || fail "factor marker spent ($c)"
+done
 # ...and the 7 Pro's 3 is left alone
 grep -cx 'local omarchy_monitor_scale = 3' "$H/.config/hypr/monitors.lua" >/dev/null || fail "the 7 Pro stays at 3"
+[[ ! -e $H/.local/state/omarchy/done/omamobile-husky-factor-072 ]] || fail "the 7 Pro skips the 8 Pro's factor step"
 pass "the Pixel 8 Pro's scale: 3.2, an old 3 migrated once, GDK_SCALE 3, Grok Bot at 0.72"
 
 # Grok Bot's factor follows the panel: 0.62 for a 1080 px panel at scale 3
