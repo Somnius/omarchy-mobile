@@ -393,6 +393,21 @@ for c in fresh spent own; do
   done
   [[ -e $hx/.local/state/omarchy/done/omamobile-husky-factor-072 ]] || fail "factor marker spent ($c)"
 done
+# A read-only flags directory (sed -i can't make its temp file): the marker is
+# taken back for the next login and the rest of setup goes on
+if [[ $(id -u) != 0 ]]; then
+  hx=$t/husky-factor-ro; mkdir -p "$hx/.config/hypr" "$hx/.config/omarchy/extensions" "$hx/.local/state/omarchy/done"
+  cp "$H"/.config/hypr/{looknfeel,autostart}.lua "$hx/.config/hypr/"
+  printf 'local omarchy_gdk_scale = 3\nlocal omarchy_monitor_scale = 3.2\n' >"$hx/.config/hypr/monitors.lua"
+  touch "$hx/.local/state/omarchy/done/"{omamobile-monitor-scale,omamobile-gdk-scale,omamobile-husky-scale-32}
+  mkdir -p "$hx/ro"; echo --force-device-scale-factor=0.77 >"$hx/ro/chromium-flags.conf"
+  ln -s "$hx/ro/chromium-flags.conf" "$hx/.config/chromium-flags.conf"; chmod a-w "$hx/ro"
+  RUN_HOME=$hx RUN_DT=$t/dt-zuma-husky RUN_DRM=$t/drm-1344x2992 run || fail "a read-only flags file doesn't stop the login"
+  chmod u+w "$hx/ro"
+  grep -cx -- --force-device-scale-factor=0.77 "$hx/ro/chromium-flags.conf" >/dev/null || fail "a failed factor write leaves the file as it was"
+  [[ ! -e $hx/.local/state/omarchy/done/omamobile-husky-factor-072 ]] || fail "a failed factor write leaves the step for the next login"
+  [[ -e $hx/.local/state/omarchy/done/omamobile-hide-cursor ]] || fail "a failed factor write doesn't stop the later steps"
+fi
 # ...and the 7 Pro's 3 is left alone
 grep -cx 'local omarchy_monitor_scale = 3' "$H/.config/hypr/monitors.lua" >/dev/null || fail "the 7 Pro stays at 3"
 [[ ! -e $H/.local/state/omarchy/done/omamobile-husky-factor-072 ]] || fail "the 7 Pro skips the 8 Pro's factor step"
