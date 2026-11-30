@@ -186,7 +186,7 @@ the cause is read.
 
 ## 5. Result on a Pixel 8 Pro, 2026-11-26
 
-Test kernel: our MCT tree with an overlay giving the AoC `ldo7s`/`ldo5s` (stock's `sensor_power_list` path); the
+Test kernel: `uname -r` `7.3.0-rc6-omamobile-push1-g12ca2feedf92`, built from commit `12ca2feedf92`, our MCT tree with an overlay giving the AoC `ldo7s`/`ldo5s` (stock's `sensor_power_list` path); the
 zuma AoC as modules. [V] unless marked.
 
 - Rails: the S2MPG15 regulators registered (`vdd_sensor_1v8`, `vdd_sensor_3v3`, the three GNSS rails off and in
