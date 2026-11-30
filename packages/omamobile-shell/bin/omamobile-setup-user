@@ -193,10 +193,13 @@ if omarchy-done ensure omamobile-monitor-scale; then
   sed -i "s/^local omarchy_monitor_scale = .*/local omarchy_monitor_scale = $scale/" ~/.config/hypr/monitors.lua
 fi
 # An 8 Pro seeded at 3 before that moves to 3.2, once; a user's own value stays.
-if [[ $scale == 3.2 ]] && omarchy-done ensure omamobile-husky-scale-32; then
+if [[ $scale == 3.2 ]] && omarchy-done ensure omamobile-husky-scale-32 \
+  && grep -qx 'local omarchy_monitor_scale = 3' ~/.config/hypr/monitors.lua; then
   sed -i 's/^local omarchy_monitor_scale = 3$/local omarchy_monitor_scale = 3.2/' ~/.config/hypr/monitors.lua
-  # Grok Bot was sized for 448 px at 3 (0.77); at 3.2 it is 420 px (0.72).
-  sed -i 's/^--force-device-scale-factor=0\.77$/--force-device-scale-factor=0.72/' ~/.config/grok-bot-flags.conf 2>/dev/null || true
+  # Grok Bot and Chromium were sized for 448 px at 3 (0.77); at 3.2 it is 420 px (0.72).
+  for f in ~/.config/grok-bot-flags.conf ~/.config/chromium-flags.conf; do
+    [[ -f $f ]] && sed -i 's/^--force-device-scale-factor=0\.77$/--force-device-scale-factor=0.72/' "$f"
+  done
 fi
 # ...and GDK_SCALE to match (TOUCH-PLAN 2.8): at Omarchy's 2, X11 GTK apps
 # (xwayland force_zero_scaling) drew at two thirds of the size of the rest.

@@ -141,7 +141,7 @@ default_rate() { local d; d=$(read_rate "$default_file"); [[ -n $d && ,$rates, =
 # not count; only the first hl.monitor table on a line is read or edited. A mode not written as a string is left alone
 # (write fails). With no panel rule, an hl.monitor call whose top-level output is the panel written some other way (a
 # multi-line call or a later call on a line) makes a write fail rather than add a second rule; a call whose ( or { is on a
-# later line than hl.monitor makes any mode write fail; and "preferred" writes nothing (that is what
+# later line than hl.monitor makes any write fail, Default included; and "preferred" writes nothing (that is what
 # Hyprland does anyway), unless a catch-all call (one line or several) sets another mode: write fails. Not understood
 # (a rule written so is not found or may be misread): hl.monitor {..} without parentheses, Lua long strings ([[ ]]),
 # values built by concatenation or held in variables, numeric escapes (\ddd, \x, \u) in strings, and hl.monitor
@@ -250,10 +250,6 @@ if any(name in c[1] for k, c in enumerate(calls) if k != me):
     sys.exit(1)
 if me is not None and (calls[me][3] or len(calls[me][2]) != len(top(at, "mode"))):
     sys.exit(1)
-if at is None and mode == "preferred":
-    if any("" in o and (u or any(x != "preferred" for x in md)) for _, o, md, u in calls):
-        sys.exit(1)
-    sys.exit(0)
 # a line whose code ends with hl.monitor and whose next code starts with ( or { is a call split across lines that the
 # walker above cannot follow (an alias such as local m = hl.monitor is not a call)
 for k, (b, _) in enumerate(info):
@@ -261,6 +257,10 @@ for k, (b, _) in enumerate(info):
         rest = "".join(x[0] for x in info[k + 1:]).lstrip()
         if rest[:1] in ("(", "{"):
             sys.exit(1)
+if at is None and mode == "preferred":
+    if any("" in o and (u or any(x != "preferred" for x in md)) for _, o, md, u in calls):
+        sys.exit(1)
+    sys.exit(0)
 m = findkey(at) if at is not None else None
 if m:
     lines[at] = lines[at][:m[0] + 1] + mode + lines[at][m[1]:]
