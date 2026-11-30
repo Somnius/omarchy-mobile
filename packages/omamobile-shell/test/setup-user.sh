@@ -365,8 +365,13 @@ for c in 3:3.2 2:2; do
   cp "$H"/.config/hypr/{looknfeel,autostart}.lua "$hx/.config/hypr/"
   printf 'local omarchy_gdk_scale = 3\nlocal omarchy_monitor_scale = %s\n' "${c%%:*}" >"$hx/.config/hypr/monitors.lua"
   touch "$hx/.local/state/omarchy/done/"{omamobile-monitor-scale,omamobile-gdk-scale}
+  for app in grok-bot chromium; do echo --force-device-scale-factor=0.77 >"$hx/.config/$app-flags.conf"; done
   RUN_HOME=$hx RUN_DT=$t/dt-zuma-husky RUN_DRM=$t/drm-1344x2992 run
   grep -cx "local omarchy_monitor_scale = ${c#*:}" "$hx/.config/hypr/monitors.lua" >/dev/null || fail "an 8 Pro at ${c%%:*} ends at ${c#*:}"
+  want=0.77; [[ ${c%%:*} == 3 ]] && want=0.72
+  for app in grok-bot chromium; do
+    grep -cx -- "--force-device-scale-factor=$want" "$hx/.config/$app-flags.conf" >/dev/null || fail "$app on an 8 Pro at ${c%%:*} has $want"
+  done
 done
 # ...and the 7 Pro's 3 is left alone
 grep -cx 'local omarchy_monitor_scale = 3' "$H/.config/hypr/monitors.lua" >/dev/null || fail "the 7 Pro stays at 3"

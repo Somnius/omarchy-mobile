@@ -203,6 +203,10 @@ eq "$(tail -n 1 "$ml")" 'hl.monitor({ output = "DSI-1", mode = "1344x2992@60.00"
 template; echo 'local m = hl.monitor' >> "$ml"; cp "$ml" "$tmp/ml.before"
 eq "$(run set refresh preferred)" '{"brightness":50,"refresh":120,"rates":[60,120],"saved":0,"default":0}'
 cmp -s "$ml" "$tmp/ml.before" || { echo "FAIL: Default with an alias wrote monitors.lua" >&2; exit 1; }
+# a real split call still makes Default fail on a phone with no device default
+template; printf '%s\n' 'hl.monitor' '({ output = "DSI-1", mode = "9x9@9" })' >> "$ml"; cp "$ml" "$tmp/ml.before"
+eq "$(run set refresh preferred)" '{"error":"could not save the choice in monitors.lua","brightness":50,"refresh":120,"rates":[60,120],"saved":0,"default":0}'
+cmp -s "$ml" "$tmp/ml.before" || { echo "FAIL: Default with a split call wrote monitors.lua" >&2; exit 1; }
 # a comparison (mode == "a") in the catch-all is not its mode: Default writes nothing and succeeds
 template; sed -i 's/mode = "preferred", position/mode = "preferred", vrr = mode == "a", position/' "$ml"; cp "$ml" "$tmp/ml.before"
 grep -q 'mode == "a"' "$ml"
