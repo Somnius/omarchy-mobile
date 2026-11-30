@@ -12,6 +12,9 @@
 # to the journal (to explain the next loss). It wakes on udev events for
 # power_supply, udc and i2c (a plug, a gadget state change, a driver binding),
 # not on a timer; a look every RECHECK s covers a change that sends none.
+# RECHECK is 2 s, as main's rescue polled: with the charger driver
+# blacklisted, nothing promises an event on an unplug or a replug, so the
+# udev events only wake it early.
 # A second loss: the switch is closed and VBUS valid, but the gadget stays
 # in "default" (the host reset it, then could not enumerate it; seen
 # 2026-11-26, host: "unable to enumerate USB device", until a reboot). If the
@@ -46,7 +49,7 @@ mono() { local u; read -r u _ < /proc/uptime; echo "${u%%.*}"; }
 trap '[[ -n $off ]] && echo connect > "$off/soft_connect" 2>/dev/null' EXIT
 trap 'exit 0' TERM INT
 
-RECHECK=${OMAMOBILE_USB_RESCUE_RECHECK:-30}
+RECHECK=${OMAMOBILE_USB_RESCUE_RECHECK:-2}
 # Each udev event ends a wait; the switch and VBUS are read again after it.
 coproc UEV { exec udevadm monitor --kernel --subsystem-match=power_supply \
   --subsystem-match=udc --subsystem-match=i2c 2>/dev/null; }
