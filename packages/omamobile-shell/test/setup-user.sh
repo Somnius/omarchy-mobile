@@ -404,7 +404,7 @@ if [[ $(id -u) != 0 ]]; then
   ln -s "$hx/ro/chromium-flags.conf" "$hx/.config/chromium-flags.conf"; chmod a-w "$hx/ro"
   RUN_HOME=$hx RUN_DT=$t/dt-zuma-husky RUN_DRM=$t/drm-1344x2992 run || fail "a read-only flags file doesn't stop the login"
   chmod u+w "$hx/ro"
-  grep -cx -- --force-device-scale-factor=0.77 "$hx/ro/chromium-flags.conf" >/dev/null || fail "a failed factor write leaves the file as it was"
+  grep -cx -- --force-device-scale-factor=0.77 "$hx/ro/chromium-flags.conf" >/dev/null && ! grep -cx -- --force-device-scale-factor=0.72 "$hx/ro/chromium-flags.conf" >/dev/null || fail "a failed factor write leaves the factor at 0.77"
   [[ ! -e $hx/.local/state/omarchy/done/omamobile-husky-factor-072 ]] || fail "a failed factor write leaves the step for the next login"
   [[ -e $hx/.local/state/omarchy/done/omamobile-hide-cursor ]] || fail "a failed factor write doesn't stop the later steps"
 fi
