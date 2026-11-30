@@ -61,7 +61,7 @@ echo 50000 > "$tmp/temp"; touch "$st/route"
 export ST=$st
 ap() { PATH="$tmp/bin:/usr/bin" OMAMOBILE_HOTSPOT_RUN="$tmp/run" OMAMOBILE_HOTSPOT_TEMP="$tmp/temp" OMAMOBILE_HOTSPOT_LEASES="$tmp/leases" \
   OMAMOBILE_HOTSPOT_SYSNET="$tmp/sys/net" OMAMOBILE_HOTSPOT_CONF="$tmp/hotspot.conf" \
-  OMAMOBILE_HOTSPOT_DEVCONF="$tmp/devconf" OMAMOBILE_HOTSPOT_SYSCTL="$tmp/sysctl" \
+  OMAMOBILE_HOTSPOT_DEVCONF="$tmp/devconf" OMAMOBILE_HOTSPOT_SYSCTL="$tmp/sysctl" OMAMOBILE_HOTSPOT_NFT="${NFTBIN-$tmp/bin/nft}" \
   OMAMOBILE_HOTSPOT_HOT_MC=${HOTMC-60000} OMAMOBILE_HOTSPOT_POLL=0.1 bash "$tmp/hotspot-ap" "$@"; }
 eq() { [[ $1 == "$2" ]] || { echo "FAIL: got $1, want $2" >&2; exit 1; }; }
 
@@ -334,7 +334,7 @@ rm -f "$st"/nft.* "$tmp/run/iso-state"; echo 0 > "$st/upstart"; : > "$st/log"; a
 a=$(grep -n 'nft-applied omamobile_hotspot_iso' "$st/log" | sed -n 1p | cut -d: -f1); b=$(grep -n "connection up uuid $U" "$st/log" | sed -n 1p | cut -d: -f1)
 (( a < b )) || { echo "FAIL: isolation after the profile went up" >&2; exit 1; }
 (( $(grep -c 'nft-applied omamobile_hotspot_iso' "$st/log") >= 2 )) || { echo "FAIL: isolation not reapplied each poll" >&2; exit 1; }
-for r in 'iifname "ap0" ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3 } drop' \
+for r in 'iifname "ap0" ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3 } drop' \
   'iifname "ap0" oifname "ap0" drop' 'oifname "ap0" ct state != { established, related } drop' 'iifname "ap0" meta nfproto ipv6 drop' \
   'iifname "ap0" udp dport 67 accept' 'th dport 53 fib daddr . iif type local accept' '^    iifname "ap0" drop$' \
   '^add table inet omamobile_hotspot_iso$' '^delete table inet omamobile_hotspot_iso$'; do
@@ -351,7 +351,7 @@ touch "$st/onlink"; rm -f "$st"/nft.*; echo 0 > "$st/upstart"; ap run >/dev/null
 grep -c -- ', 198\.51\.100\.0/24[,} ]' "$I" >/dev/null || { echo "FAIL: the uplink's on-link subnet not in the drop set" >&2; exit 1; }
 grep -c -- ', 203\.0\.113\.9[,} ]' "$I" >/dev/null || { echo "FAIL: an on-link host route not in the drop set" >&2; exit 1; }
 (( $(grep -c -- '10\.42\.0\.0/24' "$I" || true) == 0 )) || { echo "FAIL: ap0's own subnet in the drop set" >&2; exit 1; }
-grep -c -- 'iifname "ap0" ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3, 198.51.100.0/24, 203.0.113.9 } drop' "$I" >/dev/null || { echo "FAIL: on-link drop set malformed" >&2; exit 1; }
+grep -c -- 'iifname "ap0" ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3, 198.51.100.0/24, 203.0.113.9 } drop' "$I" >/dev/null || { echo "FAIL: on-link drop set malformed" >&2; exit 1; }
 ap down >/dev/null; rm -f "$st/onlink"
 # Share VPN on with wg0: the VPN link is exempt from the private-range drop, nothing else changes
 echo active > "$st/vpnunit"; touch "$st/wg"; rm -f "$st"/nft.*; echo 0 > "$st/upstart"; ap run >/dev/null
@@ -365,11 +365,11 @@ eq "$(cat "$tmp/run/last-stop")" "failed: client isolation could not be applied"
 (( $(grep -c "connection up uuid $U" "$st/log" || true) == 0 )) || { echo "FAIL: profile up without isolation" >&2; exit 1; }
 rm -f "$st/nftfail"; ap down >/dev/null
 # no nft at all: no hotspot
-# (a real /usr/bin/nft, if the test box has one, refuses as a user: the same end)
-mv "$tmp/bin/nft" "$tmp/nft.k"; : > "$st/log"
-ap run >/dev/null 2>&1 && { echo "FAIL: started without nft" >&2; exit 1; }
+# (nft's path points at nothing, so the host's own nft is never run)
+: > "$st/log"
+NFTBIN="$tmp/no-nft" ap run >/dev/null 2>&1 && { echo "FAIL: started without nft" >&2; exit 1; }
 eq "$(cat "$tmp/run/last-stop")" "failed: client isolation could not be applied"
 (( $(grep -c "connection up uuid $U" "$st/log" || true) == 0 )) || { echo "FAIL: profile up without nft" >&2; exit 1; }
-mv "$tmp/nft.k" "$tmp/bin/nft"; ap down >/dev/null
+ap down >/dev/null
 
 echo "hotspot-ap: ok"

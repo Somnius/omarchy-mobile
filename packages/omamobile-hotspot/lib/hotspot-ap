@@ -74,6 +74,7 @@ DEVCONF=${OMAMOBILE_HOTSPOT_DEVCONF:-/usr/share/omamobile/hotspot.conf}
 # a value from the owner's file, else the device's
 conf() { local v=''; [[ -r $CONF ]] && v=$(sed -n "s/^$1=//p" "$CONF" 2>/dev/null | head -n 1); [[ -z $v && -r $DEVCONF ]] && v=$(sed -n "s/^$1=//p" "$DEVCONF" 2>/dev/null | head -n 1); printf '%s' "$v"; }
 SYSCTL=${OMAMOBILE_HOTSPOT_SYSCTL:-/proc/sys/net/ipv4/conf}
+NFT=${OMAMOBILE_HOTSPOT_NFT:-nft}        # the tests point it at a stub, or at nothing
 # SoC millidegrees from stop_temp_mc=: no start at or above it, and two reads in a row end it; 0 or unset = off
 HOT=${OMAMOBILE_HOTSPOT_HOT_MC:-$(conf stop_temp_mc)}
 [[ $HOT =~ ^[0-9]{1,6}$ ]] || HOT=0
@@ -281,10 +282,10 @@ vpn_route() {
 }
 vpn_clear() {
   local i ok=1
-  [[ -e $RUN/vpn-state ]] || ! nft list table inet "$VTABLE" >/dev/null 2>&1 || touch "$RUN/vpn-state"
+  [[ -e $RUN/vpn-state ]] || ! "$NFT" list table inet "$VTABLE" >/dev/null 2>&1 || touch "$RUN/vpn-state"
   [[ -e $RUN/vpn-state ]] || (( $(ip rule show priority "$RPRIO" 2>/dev/null | grep -c . || true) > 0 )) || return 0
-  if command -v nft >/dev/null 2>&1 && nft list table inet "$VTABLE" >/dev/null 2>&1; then
-    nft delete table inet "$VTABLE" >/dev/null 2>&1 || ok=0
+  if command -v "$NFT" >/dev/null 2>&1 && "$NFT" list table inet "$VTABLE" >/dev/null 2>&1; then
+    "$NFT" delete table inet "$VTABLE" >/dev/null 2>&1 || ok=0
   fi
   for ((i = 0; i < 5; i++)); do ip rule del priority "$RPRIO" >/dev/null 2>&1 || break; done
   (( $(ip rule show priority "$RPRIO" 2>/dev/null | grep -c . || true) == 0 )) || ok=0
@@ -312,22 +313,24 @@ vpn_sync() {
     [[ ${1:-} == poll && ! -e $RUN/vpn-state ]] && return 0
     log "share VPN: the switch's state is unknown"; return 1
   fi
-  command -v nft >/dev/null 2>&1 || { log "share VPN: nft is missing"; return 1; }
+  command -v "$NFT" >/dev/null 2>&1 || { log "share VPN: nft is missing"; return 1; }
   v=$(vpnif) || v=''
   net=$(apnet)
   [[ -z $net || $net =~ ^[0-9.]{7,15}/[0-9]{1,2}$ ]] || net=''
   [[ -e $RUN/vpn-state ]] || touch "$RUN/vpn-state"     # marked first, so down clears even a half-applied set
   dns=''; [[ -n $v ]] && dns=$(vpndns "$v")
-  vpn_rules "$v" "$net" "$dns" | nft -f - || { log "share VPN: nft refused the rules"; return 1; }
+  vpn_rules "$v" "$net" "$dns" | "$NFT" -f - || { log "share VPN: nft refused the rules"; return 1; }
   if ! vpn_route "$v"; then
     # the VPN link went between the look and the route: the no-VPN set, not a stopped hotspot
     [[ -n $v ]] && ! vpnif >/dev/null || { log "share VPN: the routing rule failed"; return 1; }
-    v=''; vpn_rules "" "$net" | nft -f - && vpn_route "" || { log "share VPN: the routing rule failed"; return 1; }
+    v=''; vpn_rules "" "$net" | "$NFT" -f - && vpn_route "" || { log "share VPN: the routing rule failed"; return 1; }
   fi
   [[ -n $v ]] && fwd_on "$v"
   sig="$v $net $dns"
   if [[ $(cat "$RUN/vpn-state" 2>/dev/null) != "$sig" ]]; then
-    if [[ -n $v ]]; then log "share VPN: clients go through $v only${dns:+, DNS to $dns}${dns:-; no DNS (the VPN's DNS server isn't known)}"; else log "share VPN: no VPN up, clients have no internet"; fi
+    if [[ -n $v && -n $dns ]]; then log "share VPN: clients go through $v only, DNS to $dns"
+    elif [[ -n $v ]]; then log "share VPN: clients go through $v only; no DNS (the VPN's DNS server isn't known)"
+    else log "share VPN: no VPN up, clients have no internet"; fi
   fi
   printf '%s\n' "$sig" > "$RUN/vpn-state"; printf '%s\n' "$v" > "$RUN/vpn-if"
   return 0
@@ -335,8 +338,8 @@ vpn_sync() {
 
 # ---- client isolation (see the header)
 ITABLE=omamobile_hotspot_iso
-# private, shared (100.64/10), loopback, link-local, "this network", multicast, reserved and broadcast (224/3)
-PRIV4='0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 224.0.0.0/3'
+# private, shared (100.64/10), loopback, link-local, "this network", benchmarking (198.18/15), multicast, reserved and broadcast (224/3)
+PRIV4='0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16, 198.18.0.0/15, 224.0.0.0/3'
 # the whole table in one nft transaction, like the VPN one; $1 = the VPN link Share VPN uses ('' = none)
 iso_rules() {
   local v=$1 lan=${2:-}
@@ -367,18 +370,18 @@ onlink() {
 # 1 = not applied (the caller stops the hotspot: never a hotspot without it)
 iso_sync() {
   local v=''
-  command -v nft >/dev/null 2>&1 || { log "client isolation: nft is missing"; return 1; }
+  command -v "$NFT" >/dev/null 2>&1 || { log "client isolation: nft is missing"; return 1; }
   [[ -e $RUN/vpn-state ]] && v=$(cat "$RUN/vpn-if" 2>/dev/null) || v=''
   fwd_name "$v" || v=''
   [[ -e $RUN/iso-state ]] || touch "$RUN/iso-state"     # marked first, so down clears even a half-applied set
-  iso_rules "$v" "$(onlink "$v")" | nft -f - || { log "client isolation: nft refused the rules"; return 1; }
+  iso_rules "$v" "$(onlink "$v")" | "$NFT" -f - || { log "client isolation: nft refused the rules"; return 1; }
   [[ $(cat "$RUN/iso-state" 2>/dev/null) == "on $v" ]] || log "client isolation: on${v:+ (VPN link $v exempt)}"
   printf 'on %s\n' "$v" > "$RUN/iso-state"
 }
 iso_clear() {
   # by the table itself, not only the state file: a table left by a crash is removed too
-  if command -v nft >/dev/null 2>&1 && nft list table inet "$ITABLE" >/dev/null 2>&1; then
-    nft delete table inet "$ITABLE" >/dev/null 2>&1 || { log "client isolation: could not remove it; will retry"; return 0; }
+  if command -v "$NFT" >/dev/null 2>&1 && "$NFT" list table inet "$ITABLE" >/dev/null 2>&1; then
+    "$NFT" delete table inet "$ITABLE" >/dev/null 2>&1 || { log "client isolation: could not remove it; will retry"; return 0; }
   fi
   rm -f "$RUN/iso-state"
 }
@@ -471,7 +474,7 @@ down() {
   # cleared only on a clear answer that the profile is down: a NetworkManager that doesn't answer (or no profile found)
   # while ap0 still exists as an access point keeps both tables
   if active_on_ap "$hs" || [[ $(cat "$RUN/created" 2>/dev/null) == "$AP" ]] \
-     || { ! timeout 10 nmcli -t -f DEVICE connection show --active >/dev/null 2>&1 && iw dev "$AP" info 2>/dev/null | grep -q 'type AP'; }; then
+     || { ! timeout 10 nmcli -t -f DEVICE connection show --active >/dev/null 2>&1 && iw dev "$AP" info 2>/dev/null | grep -c 'type AP' >/dev/null; }; then
     [[ -e $RUN/vpn-state ]] && log "share VPN: $AP may still be up; kill switch left in place"
     [[ -e $RUN/iso-state ]] && log "client isolation: $AP may still be up; left in place"
   else
