@@ -203,7 +203,10 @@ fi
 if [[ $scale == 3.2 ]] && grep -qx 'local omarchy_monitor_scale = 3.2' ~/.config/hypr/monitors.lua 2>/dev/null \
   && omarchy-done ensure omamobile-husky-factor-072; then
   for f in ~/.config/grok-bot-flags.conf ~/.config/chromium-flags.conf; do
-    if [[ -f $f ]]; then sed -i 's/^--force-device-scale-factor=0\.77$/--force-device-scale-factor=0.72/' "$f"; fi
+    # sed -i writes a temp file next to the flags file; if it can't, the step runs again next login
+    if [[ -f $f ]] && ! sed -i --follow-symlinks 's/^--force-device-scale-factor=0\.77$/--force-device-scale-factor=0.72/' "$f"; then
+      rm -f "$HOME/.local/state/omarchy/done/omamobile-husky-factor-072"
+    fi
   done
 fi
 # ...and GDK_SCALE to match (TOUCH-PLAN 2.8): at Omarchy's 2, X11 GTK apps
