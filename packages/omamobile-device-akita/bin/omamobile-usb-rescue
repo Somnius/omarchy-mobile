@@ -34,11 +34,17 @@ for d in "$SYS"/bus/i2c/devices/i2c-*; do
 done
 [[ -n $bus ]] || { log "no I2C bus for 10cb0000.i2c"; exit 0; }
 
-rd() { i2cget -f -y "$bus" "$1" "$2" 2>/dev/null; }
-# VBUS as the charger sees it: CHG_DETAILS_00.CHGIN_DTLS (bits 6:5) == 3.
-vbus_valid() { local v; v=$(rd $chg 0xb5) || return 1; (( ((v >> 5) & 3) == 3 )); }
 tcpm_owns() { [[ -e $SYS/bus/i2c/devices/$bus-0025/driver ]]; }
-udc_state() { cat "$SYS"/class/udc/*/state 2>/dev/null | head -1; }
+# The first line of the UDC state files, into $udc. Builtins only: this runs
+# twice per look, every 2 s.
+udc=
+udc_state() {
+  local f
+  udc=
+  for f in "$SYS"/class/udc/*/state; do
+    { read -r udc < "$f" || [[ -n $udc ]]; } 2>/dev/null && return
+  done
+}
 udc_dir() { local d; for d in "$SYS"/class/udc/*; do [[ -e $d/soft_connect ]] && { echo "$d"; return; }; done; }
 STUCK=${OMAMOBILE_USB_RESCUE_STUCK:-10}
 TRIES=${OMAMOBILE_USB_RESCUE_TRIES:-3}
@@ -64,23 +70,27 @@ while :; do
     log "a Type-C driver owns the chip; nothing to do"
     exit 0
   fi
-  sw=$(rd $tcpc 0x93)
-  # vb: 1 valid, 0 not valid, 2 the charger could not be read.
-  if vbus_valid; then vb=1; elif [[ -n $(rd $chg 0xb5) ]]; then vb=0; else vb=2; fi
+  # exec, no function: one process per read (a redirect alone keeps the fork).
+  sw=$(exec i2cget -f -y "$bus" $tcpc 0x93 2>/dev/null)
+  # VBUS as the charger sees it: CHG_DETAILS_00.CHGIN_DTLS (bits 6:5) == 3.
+  # vb: 1 valid, 0 not valid, 2 the charger could not be read. One read.
+  if c=$(exec i2cget -f -y "$bus" $chg 0xb5 2>/dev/null) && (( ((c >> 5) & 3) == 3 )); then vb=1
+  elif [[ -n $c ]]; then vb=0; else vb=2; fi
   # A connect that failed earlier: keep trying it before anything else.
   if [[ -n $off ]]; then
     if echo connect > "$off/soft_connect" 2>/dev/null; then
       log "soft_connect connect done on retry"; off=
     fi
   fi
-  now="usbsw=${sw:-?} vbus=$vb udc=$(udc_state)"
+  udc_state
+  now="usbsw=${sw:-?} vbus=$vb udc=$udc"
   [[ $now != "$last" ]] && { log "$now"; last=$now; }
   if (( vb == 1 )) && [[ -n $sw && $sw != 0x09 ]]; then
     log "VBUS valid, USBSW_CTRL $sw: closing the data switch"
     i2cset -f -y "$bus" $tcpc 0x93 0x09
   fi
   wait_s=$RECHECK
-  st=$(udc_state)
+  udc_state; st=$udc
   if (( vb == 1 )) && [[ $sw == 0x09 && ( $st == default || $st == addressed ) ]]; then
     t=$(mono)
     [[ -n $stuck_since ]] || stuck_since=$t
