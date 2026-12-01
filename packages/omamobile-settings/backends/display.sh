@@ -13,9 +13,12 @@
 #   display.sh seed                once per user at a session start (phone.lua): moves a choice from the old rate file (earlier test builds)
 #                                  into monitors.lua, else writes the device default there (see seed below)
 # The choice lives in one place, Omarchy's ~/.config/hypr/monitors.lua: the mode of the panel's own monitor rule
-# (see mlua). Hyprland applies it at every config load, so a reload keeps it with nothing re-applied. A set is also
-# sent live with `hyprctl eval` (no reload, which would undo a turn) and read back: with the screen off (DPMS)
-# Hyprland ignores a monitor rule and still exits 0, and a rate that does not take is not saved. set refresh takes a
+# (see mlua). Hyprland applies it at every config load, so a reload keeps it with nothing re-applied. A set is first
+# sent live with `hyprctl eval` (the transform kept) and read back: with the screen off (DPMS) Hyprland ignores a
+# monitor rule and still exits 0, and a rate that does not take is not saved. The write to monitors.lua that follows
+# makes Hyprland reload its config by itself (it watches the file: on an 8 Pro on 2026-12-01 its log had
+# "monitors.lua modified, reloading" after each tap, and the rate held through each reload). That reload is not
+# prevented here; whether it turns a turned (landscape) screen back has not been tested yet. set refresh takes a
 # lock, so two changes never interleave.
 # The device default is a bare number in /usr/share/omamobile/refresh-rate-default, shipped by a device package that
 # wants a rate other than Hyprland's pick (husky: 60, as its panel scans out every frame at 120 even when idle);
@@ -363,8 +366,9 @@ set)
       if [[ -z $fake ]]; then set_brightness "$value" || fail "could not set the brightness"; fi
       bright=$value ;;
     refresh)
-      # set live (the transform kept, so a turned screen stays turned; no config reload, which would turn it back)
-      # and then kept in monitors.lua, which the next reload and boot apply. monitors.lua changes only after the
+      # set live (the transform kept in the eval) and then kept in monitors.lua; that write makes Hyprland reload
+      # its config by itself (the rate held through it on an 8 Pro; a turned screen through it: untested, see the top),
+      # and the next boot applies it too. monitors.lua changes only after the
       # panel reports the new rate, so the page and the file never disagree; the monitor is read again right before
       # the eval, so a turn by auto-rotate since read_all is not undone (one landing between that read and the eval
       # still is)

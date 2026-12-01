@@ -393,6 +393,38 @@ for c in fresh spent own; do
   done
   [[ -e $hx/.local/state/omarchy/done/omamobile-husky-factor-072 ]] || fail "factor marker spent ($c)"
 done
+# A scale line with a trailing Lua comment (as an owner's hand edit leaves it)
+# still counts: 3.2 with a note moves the factor, 3 with a note moves to 3.2
+# and keeps the note; other values (3.25, a user's 2 with a note) stay, the
+# factor stays 0.77 and its marker is left for a later login
+for c in 'c32|3.2  -- my note|3.2  -- my note|0.72|1' 'c3|3 -- my note|3.2 -- my note|0.72|1' \
+         'o325|3.25|3.25|0.77|0' 'o2|2  -- mine|2  -- mine|0.77|0'; do
+  IFS='|' read -r n s0 s1 want spent <<<"$c"
+  hx=$t/husky-note-$n; mkdir -p "$hx/.config/hypr" "$hx/.config/omarchy/extensions" "$hx/.local/state/omarchy/done"
+  cp "$H"/.config/hypr/{looknfeel,autostart}.lua "$hx/.config/hypr/"
+  # the 3 -> 3.2 marker is left unset, so every case also goes through that step's match
+  touch "$hx/.local/state/omarchy/done/"{omamobile-monitor-scale,omamobile-gdk-scale}
+  printf 'local omarchy_gdk_scale = 3\nlocal omarchy_monitor_scale = %s\n' "$s0" >"$hx/.config/hypr/monitors.lua"
+  for app in grok-bot chromium; do echo --force-device-scale-factor=0.77 >"$hx/.config/$app-flags.conf"; done
+  RUN_HOME=$hx RUN_DT=$t/dt-zuma-husky RUN_DRM=$t/drm-1344x2992 run
+  [[ $(grep '^local omarchy_monitor_scale' "$hx/.config/hypr/monitors.lua") == "local omarchy_monitor_scale = $s1" ]] \
+    || fail "an 8 Pro at '$s0' ends at '$s1'"
+  for app in grok-bot chromium; do
+    grep -cx -- "--force-device-scale-factor=$want" "$hx/.config/$app-flags.conf" >/dev/null || fail "$app on an 8 Pro at '$s0' has $want"
+  done
+  if [[ $spent == 1 ]]; then [[ -e $hx/.local/state/omarchy/done/omamobile-husky-factor-072 ]] || fail "factor marker spent ('$s0')"
+  else [[ ! -e $hx/.local/state/omarchy/done/omamobile-husky-factor-072 ]] || fail "factor marker kept ('$s0')"; fi
+done
+# GDK_SCALE follows a commented 3.2 too; a commented 2 leaves it at 2
+for c in 'c32|3.2  -- my note|3' 'o2|2  -- mine|2'; do
+  IFS='|' read -r n s0 want <<<"$c"
+  hx=$t/husky-gdk-$n; mkdir -p "$hx/.config/hypr" "$hx/.config/omarchy/extensions" "$hx/.local/state/omarchy/done"
+  cp "$H"/.config/hypr/{looknfeel,autostart}.lua "$hx/.config/hypr/"
+  touch "$hx/.local/state/omarchy/done/"{omamobile-monitor-scale,omamobile-husky-scale-32}
+  printf 'local omarchy_gdk_scale = 2\nlocal omarchy_monitor_scale = %s\n' "$s0" >"$hx/.config/hypr/monitors.lua"
+  RUN_HOME=$hx RUN_DT=$t/dt-zuma-husky RUN_DRM=$t/drm-1344x2992 run
+  grep -cx "local omarchy_gdk_scale = $want" "$hx/.config/hypr/monitors.lua" >/dev/null || fail "GDK_SCALE at '$s0' is $want"
+done
 # A read-only flags directory (sed -i can't make its temp file): the marker is
 # taken back for the next login and the rest of setup goes on
 if [[ $(id -u) != 0 ]]; then

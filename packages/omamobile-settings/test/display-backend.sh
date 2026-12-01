@@ -297,7 +297,8 @@ eq "$(sort -u "$TLOG/sleep")" missing  # nothing saved before the panel reported
 grep -q 'output = "DSI-1", mode = "1344x2992@60.00"' "$ml" || { echo "FAIL: set did not save" >&2; exit 1; }
 grep -q 'transform = 1' "$TLOG/evals" || { echo "FAIL: transform not kept" >&2; exit 1; }
 eq "$(rreal set brightness 25)" '{"brightness":25,"refresh":60,"rates":[60,120],"saved":60,"default":0}'
-# no reload is ever sent: the live eval keeps the turn, monitors.lua covers the next reload
+# the script never sends a reload itself (Hyprland reloads on its own when monitors.lua changes): the live eval keeps
+# the turn, monitors.lua covers the reload
 grep -q reload "$TLOG/evals" && { echo "FAIL: a reload was sent" >&2; exit 1; }
 # read-back: an eval that exits 0 but does not take is a failure and nothing is saved; exactly two evals, the second
 # nudged
