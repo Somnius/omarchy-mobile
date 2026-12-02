@@ -35,7 +35,7 @@ by its own script) is not declared, so Settings leaves it alone. On husky the
 row stays hidden today: omamobile-device-husky blacklists `max77759_charger`
 (`omamobile-max77759.conf`), so there is no `max77759-charger` power supply
 until that blacklist is lifted on a kernel with
-derekross/linux-omarchy-mobile#266.
+derekross/linux-omamobile#266.
 
 A third page, Accessibility, sets the text size (12, 14, 16 or 18 px) and turns animations on or off, each through
 Omarchy's own command: `omarchy-display-text-size` (the shell's font base-size, GTK's text-scaling-factor and the
