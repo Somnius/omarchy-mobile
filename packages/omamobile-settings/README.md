@@ -35,7 +35,7 @@ by its own script) is not declared, so Settings leaves it alone. On husky the
 row stays hidden today: omamobile-device-husky blacklists `max77759_charger`
 (`omamobile-max77759.conf`), so there is no `max77759-charger` power supply
 until that blacklist is lifted on a kernel with
-derekross/linux-omarchy-mobile#266.
+derekross/linux-omamobile#266.
 
 A third page, Apps, lists the apps the app drawer shows (the same desktop entries, Hidden/NoDisplay/OnlyShowIn/NotShowIn
 filters and Omarchy's `launcher.hides`), and for one app shows its package, version and installed size from pacman
