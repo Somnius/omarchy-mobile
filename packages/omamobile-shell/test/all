@@ -831,6 +831,10 @@ bash test/privacy-helper.sh >/dev/null || fail "the privacy helper: nfc-off and 
 grep -cx '      /^omamobile-privacy@nfc-(on|off)\\.service$/.test(action.lookup("unit")) &&' polkit/50-omamobile-privacy.rules >/dev/null || fail "the privacy rule names the two NFC units only"
 grep -c 'YES' polkit/50-omamobile-privacy.rules >/dev/null && fail "the privacy rule never lets a root action through without the PIN"
 grep -c 'polkit.Result.AUTH_ADMIN_KEEP' polkit/50-omamobile-privacy.rules >/dev/null || fail "the privacy rule asks for the PIN"
+re=$(sed -n 's|^ *\(/\^omamobile-privacy@.*\$/\)\.test(action.lookup("unit")) &&$|\1|p' polkit/50-omamobile-privacy.rules); re=${re#/}; re=${re%/}
+for u in omamobile-privacy@nfc-off.service omamobile-privacy@nfc-on.service; do [[ $u =~ $re ]] || fail "the PIN rule covers $u (off asks as on does)"; done
+for u in omamobile-privacy@nfc-offx.service omamobile-privacy@mic-off.service xomamobile-privacy@nfc-off.service; do [[ $u =~ $re ]] && fail "the PIN rule matches only the two NFC units, not $u"; done
+grep -c '"rfkill", enabled ? "block" : "unblock", "nfc"' plugins/omamobile.quicksettings/QuickSettings.qml >/dev/null && fail "the NFC tile never switches rfkill itself (that would skip the PIN)"
 grep -c '"timeout", "122", "systemctl", "start", "omamobile-privacy@nfc-" + (enabled ? "off" : "on") + ".service"' plugins/omamobile.quicksettings/QuickSettings.qml >/dev/null || fail "the NFC tile switches through the privacy units"
 pass "NFC off totally: the helper, the rule, the tile and nfc-open"
 grep -c '"omamobile-launch", "empty"' bin/omamobile-widget >/dev/null || fail "the widget agent's terminal gets an empty workspace"
