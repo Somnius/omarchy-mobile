@@ -35,7 +35,7 @@ by its own script) is not declared, so Settings leaves it alone. On husky the
 row stays hidden today: omamobile-device-husky blacklists `max77759_charger`
 (`omamobile-max77759.conf`), so there is no `max77759-charger` power supply
 until that blacklist is lifted on a kernel with
-derekross/linux-omarchy-mobile#266.
+derekross/linux-omamobile#266.
 
 A third page, Notifications, has two parts, each shown only when it works on the phone. Hide notification text on the
 lock screen sets Omarchy's `lock-hide-notification-text` flag through `omarchy-toggle` and reads it back with
