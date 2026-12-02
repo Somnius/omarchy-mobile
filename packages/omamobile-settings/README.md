@@ -35,7 +35,7 @@ by its own script) is not declared, so Settings leaves it alone. On husky the
 row stays hidden today: omamobile-device-husky blacklists `max77759_charger`
 (`omamobile-max77759.conf`), so there is no `max77759-charger` power supply
 until that blacklist is lifted on a kernel with
-derekross/linux-omarchy-mobile#266.
+derekross/linux-omamobile#266.
 A Keyboard page sets the hardware keyboard's layouts (1 to 4) and its switch
 key, through `backends/keyboard.sh`. Layouts go to Omarchy 4.5's own store,
 `~/.config/omarchy/keyboard-layouts` (the two lines Omarchy's picker writes),
