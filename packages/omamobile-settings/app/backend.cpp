@@ -62,8 +62,9 @@ bool Backend::shown(const QJsonObject &row) const {
     return tool.isEmpty() || m_availableTools.contains(tool);
 }
 Backend::~Backend() {
+    // every answer is cut off before any wait, so none reaches a half-destroyed Backend
+    for (auto *p : std::as_const(m_probes)) p->disconnect(this);
     for (auto *p : std::as_const(m_probes)) {
-        p->disconnect(this);
         if (p->state() != QProcess::NotRunning) {
             p->kill();
             p->waitForFinished(1000);
