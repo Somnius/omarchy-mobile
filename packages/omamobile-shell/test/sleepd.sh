@@ -104,8 +104,8 @@ refused "an SSH session is open" 'echo "0 0 172.16.42.1:22 172.16.42.2:51234" >"
 [[ $(grep -c 'not sleeping: an SSH session is open' "$t/out") == 1 ]] || fail "a refusal is logged once, not at every poll"
 refused "ss can't answer" 'fake ss "exit 1"'
 fake ss 'cat "$T/ssh"'
-refused "a block sleep inhibitor" 'echo "[\"sleep\",\"Omarchy Mobile GNSS\",\"A location session is running\",\"block\",0,77]" >"$t/inhibitors"'
-grep -c 'not sleeping: a sleep inhibitor is held (Omarchy Mobile GNSS)' "$t/out" >/dev/null || fail "the inhibitor's holder is named"
+refused "a block sleep inhibitor" 'echo "[\"sleep\",\"Omamobile GNSS\",\"A location session is running\",\"block\",0,77]" >"$t/inhibitors"'
+grep -c 'not sleeping: a sleep inhibitor is held (Omamobile GNSS)' "$t/out" >/dev/null || fail "the inhibitor's holder is named"
 refused "a block shutdown:sleep inhibitor" 'echo "[\"shutdown:sleep\",\"x\",\"y\",\"block\",0,77]" >"$t/inhibitors"'
 refused "a RUNNING sink" 'printf "50\talsa_output.aoc\tPipeWire\ts16le 2ch 48000Hz\tRUNNING\n" >"$t/sinks"'
 grep -c 'not sleeping: audio is playing (alsa_output.aoc)' "$t/out" >/dev/null || fail "the playing sink is named"
@@ -115,7 +115,7 @@ echo "ok - sleepd: never with the toggle off, the screen on, an insecure lock, S
 # A refusal that holds (the 9a's modem keeps its inhibitor for the whole boot): checked again every
 # OMAMOBILE_SLEEP_RECHECK seconds (30), with only the backlight and suspend_stats read by the 2 s polls between. The
 # shell is asked for the lock's state at each full check, so those asks are counted.
-inh='["sleep","Omarchy Mobile modem","The modem is up","block",0,77]'
+inh='["sleep","Omamobile modem","The modem is up","block",0,77]'
 reset; echo "$inh" >"$t/inhibitors"; watch 330
 [[ $(suspends) == 0 ]] || fail "held: no sleep while the inhibitor is held"
 n=$(grep -c . "$t/lockcalls" || true)
@@ -172,6 +172,30 @@ grep -c 'a power-key wake: lighting the lock screen' "$t/out" >/dev/null || fail
 # The Pixel 9a's device tree labels the key "Power", not KEY_POWER.
 reset; echo 59 >"$t/wake_irq"; printf 'echo 0 >"%s"; echo true >"%s"\n' "$t/sys/class/backlight/panel/bl_power" "$t/dpms" >"$t/on_resume"; watch 700
 grep -c '^omamobile-keys wake' "$t/log" >/dev/null || fail "a power-key wake labelled Power (the 9a) lights the PIN pad"
+# A MediaTek PMIC (mt6358-irq) chains mtk-pmic-keys and mt6397-rtc under one
+# parent wake IRQ: a wake that incremented mtk-pmic-keys lights the PIN pad,
+# while an RTC wake on the same parent IRQ stays dark.
+mtk_irqs() {
+  printf ' 160:         80          0  mt-eint     144 Level     mt6358-irq\n' >"$t/proc/interrupts"
+  printf ' 186:          0          0  mt6358-irq   64 Edge      mt6397-rtc\n' >>"$t/proc/interrupts"
+  printf ' 187:         %d          0  mt6358-irq   48 Edge      mtk-pmic-keys\n' "$1" >>"$t/proc/interrupts"
+}
+reset; mtk_irqs 8; echo 160 >"$t/wake_irq"
+printf 'sed -i "s/ 187: *8 / 187:          9 /" "%s"; echo 0 >"%s"; echo true >"%s"\n' "$t/proc/interrupts" "$t/sys/class/backlight/panel/bl_power" "$t/dpms" >"$t/on_resume"
+watch 700
+grep -c '^omamobile-keys wake' "$t/log" >/dev/null || fail "a chained mt6358-irq wake with mtk-pmic-keys incremented lights the PIN pad"
+reset; mtk_irqs 8; echo 160 >"$t/wake_irq"; watch 700
+grep -c '^omamobile-keys' "$t/log" >/dev/null && fail "a chained mt6358-irq wake without mtk-pmic-keys (e.g. RTC) stays dark"
+[[ $(suspends) -ge 2 ]] || fail "a dark mt6358-irq wake sleeps again after the grace"
+# If mtk-pmic-keys rises right before request() suspends (e.g. a power press
+# during the refusal checks), request() refreshes the baseline so a later
+# unchanged mt6358-irq (RTC) wake still stays dark.
+reset; mtk_irqs 8; echo 160 >"$t/wake_irq"
+fake ss 'sed -i "s/ 187: *8 / 187:          9 /" "$T/proc/interrupts"; cat "$T/ssh"'
+watch 700
+fake ss 'cat "$T/ssh"'
+grep -c '^omamobile-keys' "$t/log" >/dev/null && fail "an mtk-pmic-keys rise before request() does not make a later RTC mt6358-irq wake light the PIN pad"
+[[ $(suspends) -ge 2 ]] || fail "an RTC mt6358-irq wake after an awake power press still sleeps again"
 # A failed suspend is logged and retried no sooner than 30 s later.
 reset
 fake systemctl 'echo "systemctl $* at $(cat "$T/clock")" >>"$T/log"
