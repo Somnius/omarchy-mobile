@@ -75,8 +75,11 @@ ROOT=$PWD
 source tools/lib/alarm.sh
 
 SLOW=(mesa hyprland libcamera)
-# Built only when named (see above): the staged kernel, and omamobile-dozed
-NAMED_ONLY=(linux-omamobile omamobile-dozed)
+# Packed from a staged kernel build: built only when named (see above).
+# omamobile-dozed is built only when named too (see above).
+# omamobile-device-achilles6 is an experimental device whose kernel is
+# outside linux-omamobile: built only when named (#1073)
+NAMED_ONLY=(linux-omamobile omamobile-dozed omamobile-device-achilles6)
 repo=out/repo/aarch64
 # Exit 3 means exactly "built and signed everything but the skipped device
 # packages", which <repo>/../.skipped then lists: any other exit with 3 (a
