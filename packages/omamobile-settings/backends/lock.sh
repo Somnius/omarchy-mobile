@@ -30,10 +30,8 @@
 # watcher unit runs (it puts the choice back when it stops). If the user's shell.json exists but does not
 # parse or has another version, nothing is written: only a missing or empty one starts from the defaults.
 # Both files are changed under one flock, through unique temp files.
-# A keyboard is an input device udev marks ID_INPUT_KEYBOARD=1 on the Bluetooth bus (0005, uhid included)
-# or on USB (0003) outside /devices/virtual/input (uinput devices can claim USB), that also has the letter
-# keys and space, and a name that is not empty and not a known security token or barcode scanner. The
-# built-in keys, the on-screen keyboard and virtual devices are left out.
+# What counts as a keyboard is keyboards.py's rule, the one the bar's keyboards.json uses too (Bluetooth or
+# real USB, letter keys and space, no tokens or scanners; the phone's own keys and the OSK don't count).
 # Test hooks: OMAMOBILE_LOCK_SYSFS and OMAMOBILE_LOCK_UDEVDATA stand in for /sys and /run/udev/data;
 # OMAMOBILE_LOCK_WATCHER=1/0 stands in for "is the watcher unit active", OMAMOBILE_LOCK_UNIT_ENABLED=1/0
 # for "is it enabled".
@@ -45,6 +43,9 @@ udev=${OMAMOBILE_LOCK_UDEVDATA:-/run/udev/data}
 prefs=${XDG_CONFIG_HOME:-$HOME/.config}/omamobile/lock.json
 shell=$HOME/.config/omarchy/shell.json
 defaults=${OMARCHY_PATH:-/usr/share/omarchy}/config/omarchy/shell.json
+here=$(dirname -- "$(realpath -- "$0")")
+lib_dir=$here/..  # installed: /usr/lib/omamobile-settings/keyboards.py; source tree: libexec/
+[[ -e $lib_dir/keyboards.py ]] || lib_dir=$here/../libexec
 watcher=${OMAMOBILE_LOCK_WATCHER:-}
 if [[ -z $watcher ]]; then
   watcher=0
@@ -54,45 +55,18 @@ fi
 
 # All work in one place: finds keyboards, reads prefs and shell.json, applies the verb, writes both, reloads.
 core() {
-/usr/bin/python3 -I - "$prefs" "$shell" "$defaults" "$sys" "$udev" "$watcher" "$@" <<'PY'
-import fcntl, json, os, re, struct, sys, tempfile
-prefs_path, shell_path, defaults_path, sysfs, udev, watcher, verb, key, value = (sys.argv[1:] + ["", ""])[:9]
+/usr/bin/python3 -I - "$prefs" "$shell" "$defaults" "$sys" "$udev" "$watcher" "$lib_dir" "$@" <<'PY'
+import fcntl, json, os, re, sys, tempfile
+prefs_path, shell_path, defaults_path, sysfs, udev, watcher, lib_dir, verb, key, value = (sys.argv[1:] + ["", ""])[:10]
 CHOICES = (30, 60, 120, 180, 300)
 KB_LOCK = 1800  # while a keyboard is connected: a long lock, not never
 def out(d): print(json.dumps(d, separators=(",", ":"))); sys.exit(0)
 def fail(m): print(json.dumps({"error": m}, separators=(",", ":"))); sys.exit(2)
 
-# --- keyboards
-LONG_BITS = struct.calcsize("l") * 8
-NEEDED = list(range(16, 26)) + list(range(30, 39)) + list(range(44, 51)) + [57]  # Q..P, A..L, Z..M, space
-NOT_KEYBOARDS = re.compile(r"yubikey|yubico|nitrokey|solokey|onlykey|token|barcode|scanner", re.I)
-def read(p):
-    try:
-        with open(p) as f: return f.read().strip()
-    except OSError: return None
-def keyboard_connected():
-    base = os.path.join(sysfs, "class/input")
-    try: names = sorted(os.listdir(base))
-    except OSError: return False
-    for ev in names:
-        if not ev.startswith("event"): continue
-        d = os.path.join(base, ev)
-        dev, bus = read(d + "/dev"), read(d + "/device/id/bustype")
-        if not dev or not bus: continue
-        data = read(os.path.join(udev, "c" + dev)) or ""
-        if "E:ID_INPUT_KEYBOARD=1" not in data.splitlines(): continue
-        path = os.path.realpath(d + "/device")
-        if bus == "0005": pass
-        elif bus == "0003" and "/devices/virtual/input/" not in path + "/": pass
-        else: continue
-        name = read(d + "/device/name")
-        if not name or NOT_KEYBOARDS.search(name): continue
-        caps = (read(d + "/device/capabilities/key") or "").split()
-        try: bits = sum(int(w, 16) << (i * LONG_BITS) for i, w in enumerate(reversed(caps)))
-        except ValueError: continue
-        if all(bits >> k & 1 for k in NEEDED): return True
-    return False
-kb = keyboard_connected()
+# --- keyboards: the shared rule (keyboards.py), also behind the bar's keyboards.json
+sys.path.insert(0, lib_dir)
+from keyboards import keyboards
+kb = bool(keyboards(sysfs, udev))
 
 # --- files
 class Unreadable(Exception): pass

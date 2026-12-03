@@ -171,7 +171,7 @@ eq "$rc" 1  # only because the fake udevadm ended
 unit=$src/systemd/user/omamobile-lock-keyboard.service
 grep -q '^ExecStopPost=.*lock.sh restore$' "$unit"
 grep -qx 'WantedBy=graphical-session.target' "$unit"
-! grep -q 'graphical-session.target.wants' "$src/install" || { echo "FAIL: unit enabled for everyone" >&2; exit 1; }
+! grep -q 'graphical-session.target.wants/omamobile-lock-keyboard' "$src/install" || { echo "FAIL: unit enabled for everyone" >&2; exit 1; }
 grep -q '^depends=.*coreutils.*systemd' "$src/PKGBUILD"
 
 # reloadConfig after a write, nothing when unchanged; Stay awake / idle on-off are never called
