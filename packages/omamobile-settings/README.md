@@ -41,8 +41,8 @@ feedbackd plays for key presses (low: one light tick; medium: a tick, then a 40 
 edits the user's feedbackd theme (`~/.config/feedbackd/themes/custom.json`, the
 two key entries of the `full` profile, never above 0.125 or 60 ms in total; the first version of the file is kept once as `custom.json.bak-haptics`, a theme that
 does not have exactly those two entries is refused before anything changes). It never touches feedbackd's profile, so calls, messages and
-alarms ring as before; changing the level restarts feedbackd, so a ring in progress stops. A phone without such a theme (or with one that does not have exactly the two key entries) gets a plain
-message on the page and no buttons. That page runs
+alarms ring as before; changing the level restarts feedbackd, so a ring in progress stops. The row is hidden unless `haptics.sh get` says `available`, the same way as Battery, so a phone without such a theme (or with one that does not have exactly the two key entries) does not show it; if the page is opened anyway it shows a plain
+message and no buttons. That page runs
 `backends/haptics.sh` through the same runner.
 Omarchy's existing tools continue to provide the other settings changes. Network, wallpaper, app management and
 recording controls are separate future contributions with their own runtime
