@@ -147,6 +147,7 @@ Wi-Fi works on a test kernel, [kernel #156](https://github.com/derekross/linux-o
   - A reload after a real firmware crash, which can't take the trap, is untested.
   - Bluetooth.
 - **Power save** [V]: the trade behind `wifi.powersave=3` in omamobile-device-husky 0.1.15 ([#836](https://github.com/derekross/omamobile/pull/836)). Battery current with the cable out and the screen off, 2026-11-14, six steps of about 4 minutes (16 readings each): step medians 537, 541, 532 and 543 mA with it off, 509 and 508 mA with it on, so about 30 mA less with it on. 200 pings at 0.2 s from the desktop, off, on, off again: average 2.26, 2.52 and 2.27 ms, maximum 5.8, 71.2 and 6.1 ms, no loss. So power save adds an occasional spike of up to about 71 ms.
+- **Power save from the package** [V]: on 2026-11-18, right after `pacman -U` of the #836 package a reconnect still gave `Power save: off` until `nmcli general reload conf` and a reconnect, then `Power save: on` ([#836 run](https://github.com/derekross/omamobile/pull/836#issuecomment-6973367876)). Later the same day the phone rebooted on 0.1.15 and `iw` read power save on.
 - **Lesson** [V]: a raw `/dev/mem` read of the Wi-Fi chip's BAR0 while it was in a bad state hung the phone, which panicked and rebooted. Don't read the endpoint's BARs from userspace.
 
 ## 2026-10-31: a second phone: Kioxia 256 GB, UFS 4.0
