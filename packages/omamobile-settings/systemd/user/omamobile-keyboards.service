@@ -2,7 +2,7 @@
 # Keeps $XDG_RUNTIME_DIR/omamobile/keyboards.json, the real keyboards connected now, for the shell's bar
 # (its layout label). Settings is the one writer; the bar only reads. The file goes when this stops.
 [Unit]
-Description=Omarchy Mobile: list the connected keyboards for the bar
+Description=Omamobile: list the connected keyboards for the bar
 PartOf=graphical-session.target
 After=graphical-session.target
 
