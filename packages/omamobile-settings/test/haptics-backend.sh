@@ -22,18 +22,18 @@ eq() { [[ $1 == "$2" ]] || { echo "FAIL: got $1, want $2" >&2; exit 1; }; }
 # the full magnitudes and durations of both key entries, for every level
 pat() { /usr/bin/python3 -I -c 'import json,sys; print(sorted({(tuple(f["magnitudes"]),tuple(f["durations"])) for p in json.load(open(sys.argv[1]))["profiles"] for f in p["feedbacks"] if f.get("type")=="VibraPattern"}))' "$dir/custom.json"; }
 eq "$(pat)" '[((0.015,), (15,))]'
-eq "$(run get)" '{"level":"low"}'
+eq "$(run get)" '{"available":true,"level":"low"}'
 eq "$(run set level medium)" '{"level":"medium"}'
-eq "$(run get)" '{"level":"medium"}'
+eq "$(run get)" '{"available":true,"level":"medium"}'
 eq "$(pat)" '[((0.07, 0.0), (15, 40))]'
 eq "$(run set level high)" '{"level":"high"}'
 eq "$(pat)" '[((0.1, 0.0), (15, 40))]'
 # "off" is not a level here: it would be the phone-wide silent profile, which this page never touches
 eq "$(run set level off)" '{"error":"bad value"}'
-eq "$(run get)" '{"level":"high"}'
+eq "$(run get)" '{"available":true,"level":"high"}'
 eq "$(run set level low)" '{"level":"low"}'
 eq "$(pat)" '[((0.015,), (15,))]'
-eq "$(run get)" '{"level":"low"}'
+eq "$(run get)" '{"available":true,"level":"low"}'
 eq "$(run set level loud)" '{"error":"bad value"}'
 eq "$(run set level 0.5)" '{"error":"bad value"}'
 eq "$(run set strength low)" '{"error":"unknown key"}'
@@ -49,6 +49,19 @@ PY
 # the mode of the file is kept, and the first theme is saved once
 [[ $(stat -c %a "$dir/custom.json") == 644 ]] || { chmod 644 "$dir/custom.json"; run set level high >/dev/null; [[ $(stat -c %a "$dir/custom.json") == 644 ]]; }
 [[ -e $dir/custom.json.bak-haptics ]]
+# the theme directory takes no new file (the temporary copy cannot be made): a plain error, the theme as it was,
+# and no temporary file left. Root writes anywhere, so this check needs a normal user (CI runs as one).
+if [[ $(id -u) != 0 ]]; then
+  before=$(sha256sum "$dir/custom.json")
+  chmod 555 "$dir"
+  out=$(bash "$tmp/haptics.sh" set level medium 2>"$tmp/err") && rc=0 || rc=$?
+  chmod 755 "$dir"
+  eq "$out" '{"error":"could not write the haptics theme"}'
+  eq "$rc" 2
+  [[ ! -s $tmp/err ]] || { echo "FAIL: set wrote to stderr: $(cat "$tmp/err")" >&2; exit 1; }
+  [[ $(sha256sum "$dir/custom.json") == "$before" ]]
+  eq "$(ls "$dir")" "$(printf 'custom.json\ncustom.json.bak-haptics')"
+fi
 # a theme with one key entry is refused before anything is touched, by set and by get
 cp "$dir/custom.json" "$tmp/good.json"
 python3 - "$dir/custom.json" <<'PY'

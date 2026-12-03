@@ -79,7 +79,8 @@ get)
     3) fail '{"error":"the haptics theme does not have the two key entries"}' ;;
     *) fail '{"error":"the haptics theme could not be read"}' ;;
   esac
-  printf '{"level":"%s"}\n' "$lvl"
+  # "available" is what Settings reads to show the Keyboard haptics row at all (as the Battery row does)
+  printf '{"available":true,"level":"%s"}\n' "$lvl"
   ;;
 set)
   [[ $key == level ]] || fail '{"error":"unknown key"}'
@@ -112,8 +113,10 @@ if n != 2:
     sys.exit(2)
 if mode == "write":
     real = os.path.realpath(path)
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(real))
+    tmp = None
     try:
+        # inside the try: a directory that takes no new file gets the same message and no traceback
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(real))
         with os.fdopen(fd, "w") as out:
             json.dump(d, out, indent=2)
             out.flush()
@@ -121,10 +124,11 @@ if mode == "write":
         os.chmod(tmp, os.stat(real).st_mode & 0o7777)
         os.replace(tmp, real)
     except BaseException:
-        try:
-            os.unlink(tmp)
-        except OSError:
-            pass
+        if tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
         print('{"error":"could not write the haptics theme"}')
         sys.exit(2)
 PY
