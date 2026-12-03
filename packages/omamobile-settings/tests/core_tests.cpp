@@ -22,33 +22,61 @@ private slots:
     void initTestCase() {
         QCoreApplication::setApplicationVersion("0.1.0");
         QVERIFY(m_stubs.isValid());
-        const QMap<QString, QByteArray> answers{{"on", R"({"available":true,"limit":90})"}, {"off", R"({"available":false})"}};
+        // stub dir -> {charge answer, haptics answer}
+        const QByteArray chargeOn = R"({"available":true,"limit":90})", hapticsOn = R"({"available":true,"level":"low"})";
+        const QByteArray off = R"({"available":false})";
+        const QMap<QString, QPair<QByteArray, QByteArray>> answers{
+            {"on", {chargeOn, hapticsOn}}, {"off", {off, off}}, {"nohaptics", {chargeOn, off}}};
         for (auto it = answers.begin(); it != answers.end(); ++it) {
             QVERIFY(QDir(m_stubs.path()).mkpath(it.key()));
-            QFile f(stubs(it.key()) + "/charge.sh");
-            QVERIFY(f.open(QIODevice::WriteOnly));
-            f.write("printf '%s\\n' '" + it.value() + "'\n");
+            for (const auto &[tool, answer] : {std::pair{QString("charge"), it.value().first}, {QString("haptics"), it.value().second}}) {
+                QFile f(stubs(it.key()) + "/" + tool + ".sh");
+                QVERIFY(f.open(QIODevice::WriteOnly));
+                f.write("printf '%s\\n' '" + answer + "'\n");
+            }
         }
     }
     void probeShowsTheBatteryRowOnlyWhenTheBackendSaysAvailable() {
         Backend on;
         on.setBackendDir(stubs("on"));
-        QCOMPARE(on.rows().size(), 3);
+        QCOMPARE(on.rows().size(), 2);
         QTRY_COMPARE(on.rows().size(), 4);
         Backend off;
         off.setBackendDir(stubs("off"));
         off.setToolAvailable("charge", true);
-        QTRY_COMPARE(off.rows().size(), 3); // the probe's answer clears it
+        off.setToolAvailable("haptics", true);
+        QTRY_COMPARE(off.rows().size(), 2); // the probe's answers clear both
+    }
+    void probeHidesTheHapticsRowWhenTheBackendSaysNotAvailable() {
+        const auto ids = [](const Backend &b) {
+            QStringList out;
+            for (const auto &row : b.rows()) out << row.toMap()["id"].toString();
+            return out;
+        };
+        // the charge stub says available, the haptics stub says not: Battery comes, Keyboard haptics never does
+        Backend backend;
+        backend.setBackendDir(stubs("nohaptics"));
+        QTRY_COMPARE(ids(backend), QStringList({"display", "battery", "about"}));
+        backend.search("keyboard");
+        QCOMPARE(backend.rows().size(), 0); // hidden from search too
+        backend.search({});
+        backend.setToolAvailable("haptics", true);
+        QCOMPARE(ids(backend), QStringList({"display", "battery", "haptics", "about"}));
+        // a row shown before the probe answers goes when the answer is {"available":false}
+        Backend shownFirst;
+        shownFirst.setBackendDir(stubs("nohaptics"));
+        shownFirst.setToolAvailable("haptics", true);
+        QTRY_COMPARE(ids(shownFirst), QStringList({"display", "battery", "about"}));
     }
     void navigationRejectsUnknownAndHiddenActions() {
         Backend backend;
         backend.setBackendDir(stubs("off"));
         QVERIFY(backend.catalogProblems().isEmpty());
-        QCOMPARE(backend.rows().size(), 3); // the Battery row waits for the charge backend, absent here
+        QCOMPARE(backend.rows().size(), 2); // the Battery and Keyboard haptics rows wait for their backends
         backend.setToolAvailable("charge", true);
-        QCOMPARE(backend.rows().size(), 4);
-        backend.setToolAvailable("charge", false);
         QCOMPARE(backend.rows().size(), 3);
+        backend.setToolAvailable("charge", false);
+        QCOMPARE(backend.rows().size(), 2);
         QVERIFY(!backend.navigate("recording"));
         backend.activate("arbitrary-command");
         QCOMPARE(backend.page(), QString("root"));

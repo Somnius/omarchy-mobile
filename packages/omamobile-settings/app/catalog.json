@@ -22,7 +22,8 @@
         "title": "Keyboard haptics",
         "detail": "Strength of the keyboard tick",
         "icon": "haptics",
-        "page": "haptics"
+        "page": "haptics",
+        "requires": "haptics"
       },
       {
         "id": "about",
