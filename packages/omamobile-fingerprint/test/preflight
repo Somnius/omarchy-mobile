@@ -498,6 +498,10 @@ f2fs_phone; echo 8192 > "$t/p/sys/sda5/size"
 DEV=husky pf && fail "f2fs: a short copy is refused"
 [[ ! -e $t/p/f2fs.log ]] || fail "f2fs: a short copy is never attached"
 f2fs_clean "short copy"
+f2fs_phone; mkdir -p "$t/p/run/omamobile-fp/persist-copy.mnt"
+echo "/dev/loop9 $t/p/run/omamobile-fp/persist-copy.mnt f2fs ro 0 0" > "$t/p/mounts"
+DEV=husky pf && fail "f2fs: a copy still mounted is refused"
+[[ ! -e $t/p/f2fs.log ]] || fail "f2fs: nothing stacked on a stale mount"
 pass "f2fs: a failed mount, no room or a short copy: refused, cleaned up"
 
 if command -v mkfs.f2fs >/dev/null; then

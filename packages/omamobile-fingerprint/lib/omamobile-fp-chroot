@@ -387,6 +387,10 @@ persist_dump_f2fs() { # $1 path in persist, $2 output, $3 the partition's device
   avail=$(df -P -B1 "$RUN" 2>/dev/null | awk 'NR == 2 {print $4}')
   [[ $avail =~ ^[0-9]+$ ]] && ((avail > need + 16777216)) ||
     { say "not enough room in $RUN for a copy of persist ($need bytes, ${avail:-?} free)"; return 1; }
+  # a copy still mounted from a start whose umount failed: stop, don't stack
+  if [[ -d $mnt ]] && awk -v m="$mnt" '$2 == m {f = 1} END {exit !f}' "$MOUNTS" 2>/dev/null; then
+    say "$mnt is still mounted from an earlier read: reboot first"; return 1
+  fi
   rm -rf "$img" "$mnt"
   (umask 077; dd if="$DEVDIR/$3" of="$img" bs=1M iflag=fullblock status=none) &&
     [[ $(stat -c %s "$img") == "$need" ]] &&
