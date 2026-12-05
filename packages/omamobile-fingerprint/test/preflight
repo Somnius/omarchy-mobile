@@ -519,11 +519,15 @@ f2fs_clean "check"
 [[ $(sha256sum < "$t/p/dev/sda8") == "$tp" ]] || fail "husky: trusty_persist unchanged"
 pass "husky f2fs persist: one copy per start, recovery on the copy only, persist never attached"
 
-# husky's guard: Linux's writes to tdp.img pass with a note (as on the 9a);
-# a changed trusty_persist (stock ran) or a missing tdp.img is refused
+# husky's guard (cheetah's rule): a tdp.img written by Linux, a changed
+# trusty_persist (stock ran) or a missing tdp.img is refused
+cp "$S/tdp.img" "$t/tdp.orig"
 newboot; head -c 4096 /dev/urandom | dd of="$S/tdp.img" conv=notrunc status=none
-DEV=husky pf || { cat "$t/out"; fail "husky: Linux's writes to tdp.img pass"; }
-grep -c 'note: tdp.img differs' "$t/out" >/dev/null || fail "husky: a written tdp.img is noted"
+DEV=husky pf && fail "husky: a tdp.img written by Linux is refused"
+grep -c 'tdp.img changed since the record' "$t/out" >/dev/null || { cat "$t/out"; fail "husky: says tdp.img changed"; }
+[[ ! -e $marker ]] || fail "husky: no marker after the tdp.img refusal"
+f2fs_clean "changed tdp.img"
+cp "$t/tdp.orig" "$S/tdp.img"
 newboot; chmod 0644 "$t/p/dev/sda8"; printf 'x' | dd of="$t/p/dev/sda8" bs=1 seek=100 conv=notrunc status=none
 DEV=husky pf && fail "husky: a changed trusty_persist is refused"
 grep -c 'trusty_persist changed since the copy' "$t/out" >/dev/null || { cat "$t/out"; fail "husky: says trusty_persist changed"; }
@@ -536,7 +540,7 @@ cmp -s "$t/p/dev/sda8" "$t/p/sda8.changed" || fail "husky: trusty_persist untouc
 [[ ! -e $S/tdp.img ]] || fail "husky: a missing tdp.img is never recreated"
 newboot; mkdir -p "$S/persist-ss"; head -c 64 /dev/urandom > "$S/persist-ss/0"; head -c 64 /dev/urandom > "$S/tdp.img.x"
 DEV=husky pf && fail "husky: tegu's persist-ss/0 fallback is not a TDP copy"
-pass "husky guard: tdp.img written by Linux passes (noted), a changed trusty_persist or no tdp.img is refused"
+pass "husky guard: a tdp.img written by Linux, a changed trusty_persist or no tdp.img is refused"
 
 f2fs_phone; echo 0 > "$t/p/sys/sda8/ro"
 DEV=husky pf && fail "husky: a writable trusty_persist is refused"
