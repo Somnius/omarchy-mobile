@@ -47,8 +47,8 @@ tmp=$(mktemp "${f%/*}/.${f##*/}.XXXXXX")
 trap 'rm -f "$tmp"' EXIT
 if (( want )); then
   # done when a check line comes before the first pam_fprintd line
-  first_check=$(grep -nE "$has_check" "$f" | head -1 | cut -d: -f1 || true)
-  first_fp=$(grep -nE "$fprintd" "$f" | head -1 | cut -d: -f1 || true)
+  first_check=$(grep -nE "$has_check" "$f" | sed -n 1p | cut -d: -f1 || true)
+  first_fp=$(grep -nE "$fprintd" "$f" | sed -n 1p | cut -d: -f1 || true)
   [[ -n $first_check ]] && (( first_check < first_fp )) && exit 0
   # every check line out, one back in above the first pam_fprintd line
   awk -v line="$line" -v re="$fprintd" -v chk="$has_check" \
