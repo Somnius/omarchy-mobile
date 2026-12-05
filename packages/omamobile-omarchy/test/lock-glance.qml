@@ -1143,5 +1143,52 @@ Item {
       settle()
       compare(sensorRetry().running, false)
     }
+
+    // PIN first (patch 0040): fingerprints set up, but this unlock needs the
+    // PIN. The lock Service passes fingerprintConfigured false and
+    // fingerprintHeldBack true: no sensor layout, no icon, no hint, no
+    // unavailable notice, and the reason above the field.
+    function holdBack(lockout) {
+      harness.view.fingerprintConfigured = false
+      harness.view.fingerprintUnavailable = false
+      harness.view.fingerprintHeldBack = true
+      harness.view.fingerprintLockout = !!lockout
+      settle()
+    }
+    function test_held_back_asks_for_the_pin() {
+      aroundSensor()
+      setSensor(JSON.stringify({ op: "idle", x: 717, y: 2360, r: 121, w: 1440, h: 3120 }))
+      holdBack(false)
+      compare(one("lockGlanceHint").text, "Swipe up to unlock", "the glance offers no fingerprint")
+      compare(one("fingerprintHeldBackNotice").visible, false, "nothing under the glance")
+      toPin()
+      var notice = one("fingerprintHeldBackNotice")
+      verify(notice.visible && notice.opacity > 0, "the reason shows")
+      compare(notice.text, "PIN required after restart")
+      compare(one("fingerprintIndicator").visible, false, "no fingerprint icon")
+      compare(one("fingerprintUnavailableNotice").visible, false, "no unavailable notice")
+      compare(one("keypadFingerprintHint").visible, false, "no 'touch the sensor' hint")
+      compare(harness.view.keypadClearsSensor, false, "no room kept for the sensor")
+      compare(harness.view.sensorKnown, false, "no sensor layout")
+      compare(harness.view.keypadBottomMargin, Math.round(1040 * 0.08), "the pad sits as without fingerprints")
+      verify(bottomOf("fingerprintHeldBackNotice") <= topOf("lockPinField"), "the reason is above the field")
+      verify(bottomOf("lockPinField") <= topOf("lockKeypad"), "the field is above the pad")
+      verify(bottomOf("lockPinClock") <= topOf("fingerprintHeldBackNotice"), "the small clock is above the reason")
+    }
+    function test_held_back_after_a_lockout() {
+      holdBack(true)
+      toPin()
+      compare(one("fingerprintHeldBackNotice").text, "PIN required after too many attempts")
+    }
+    function test_released_shows_the_sensor_again() {
+      holdBack(false)
+      harness.view.fingerprintHeldBack = false
+      harness.view.fingerprintConfigured = true
+      settle()
+      compare(one("fingerprintHeldBackNotice").visible, false)
+      compare(one("lockGlanceHint").text, "Touch the fingerprint sensor or swipe up")
+      toPin()
+      verify(one("keypadFingerprintHint").visible, "the hint is back")
+    }
   }
 }
