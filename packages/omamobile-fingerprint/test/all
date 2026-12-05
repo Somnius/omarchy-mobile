@@ -107,13 +107,17 @@ test/preflight || fail "the runner's preflight"
 # start runs it before the namespace, for every stage
 sed -n '/^start() {/,/^}/p' lib/omamobile-fp-chroot | grep -c '^    preflight$' >/dev/null || fail "start runs preflight"
 # and preflight checks the RPMB consent before anything else
-[[ $(sed -n '/^preflight() {/,/^}/p' lib/omamobile-fp-chroot | grep -v '^ *#' | sed -n 2p) == '  [[ -f $CONSENT && ! -L $CONSENT ]] ||' ]] ||
+[[ $(sed -n '/^preflight() {/,/^}/p' lib/omamobile-fp-chroot | grep -v '^ *#' | sed -n 2p) == '  [[ $AUTO_START == 1 ]] || [[ -f $CONSENT && ! -L $CONSENT ]] ||' ]] ||
   fail "preflight checks the RPMB consent first"
 # the outer start runs preflight before the namespace (exec unshare)
 awk '/^start\(\) \{/{f=1} f&&/^    preflight$/{p=NR} f&&/exec unshare/{u=NR} f&&/^}/{exit} END{exit !(p && u && p < u)}' lib/omamobile-fp-chroot ||
   fail "start runs preflight (the consent check) before unshare"
-grep -cx 'ConditionPathExists=/var/lib/omamobile-fp/rpmb-consent' vendor/systemd/system/omamobile-fp.service >/dev/null ||
-  fail "the unit is skipped without RPMB consent"
+# the consent is the runner's per-board call, not the unit's: a unit
+# condition would stop the 7 Pro and the 9a too
+grep -c '^ConditionPathExists=/var/lib/omamobile-fp/rpmb-consent' vendor/systemd/system/omamobile-fp.service >/dev/null &&
+  fail "the unit has no consent condition (the runner decides per board)"
+# the automatic list: the 7 Pro and the 9a, nothing else
+[[ $(grep -c 'AUTO_START=1 ;;\|AUTO_START=\${KNOWN_BOARD:-1} ;;' lib/omamobile-fp-chroot) == 2 ]] || fail "only cheetah and tegu are on the automatic list"
 # One start per boot: no automatic restart, the runner signalled alone
 u=vendor/systemd/system/omamobile-fp.service
 grep -c '^Restart=no$' "$u" >/dev/null || fail "the unit never restarts the stack"
