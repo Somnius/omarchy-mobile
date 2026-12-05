@@ -113,7 +113,7 @@ def consent(args):
     if args != [CONSENT_FLAG]:
         print("Fingerprint's secure storage (Trusty, through storageproxyd) writes the\n"
               "phone's RPMB. Those writes are permanent and shared with the stock OS\n"
-              "(GrapheneOS/Android on the other slot); they cannot be undone.\n"
+              "on the other slot; they cannot be undone.\n"
               f"To allow it: omamobile-fp-ctl consent {CONSENT_FLAG}", file=sys.stderr)
         return 1
     # the tests set OMAMOBILE_FP_EUID to check this refusal
