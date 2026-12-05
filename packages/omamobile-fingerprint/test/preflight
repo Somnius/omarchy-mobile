@@ -80,7 +80,7 @@ pf() {
   PATH=$t/p/bin:$PATH OMAMOBILE_FP_TEST=${TESTMODE-1} OMAMOBILE_FP_BOOT_ID=$t/p/boot_id \
   OMAMOBILE_FP_DEVICE=${DEV:-cheetah} OMAMOBILE_FP_COMPATIBLE=$t/compatible OMAMOBILE_FP_STATE=$t/p/state \
   OMAMOBILE_FP_RUN=$t/p/run/omamobile-fp OMAMOBILE_FP_UIDIR=$t/p/ui \
-  OMAMOBILE_FP_SYSBLOCK=$t/p/sys OMAMOBILE_FP_DEVDIR=$t/p/dev OMAMOBILE_FP_MOUNTS=$t/p/mounts \
+  OMAMOBILE_FP_SYSBLOCK=$t/p/sys OMAMOBILE_FP_DEVDIR=$t/p/dev OMAMOBILE_FP_MOUNTS=$t/p/mounts OMAMOBILE_FP_FILESYSTEMS=$t/p/filesystems \
     "$RUNNER" preflight > "$t/out" 2>&1
 }
 # A reboot: a new boot id, /run emptied, and the stack reached "running"
@@ -418,8 +418,9 @@ rm -f "$marker"; printf '#!/bin/bash\nexit 1\n' > "$t/p/stub/pgrep"
 [[ ! -e $marker ]] || fail "post_upgrade sets no marker when no proxy runs"
 pass "post_upgrade: an older runner's running proxy blocks a second one, and its marker passes no token"
 
-# husky: persist is f2fs. Read from a dd copy in $RUN on a read-only loop
-# device mounted ro,norecovery; persist itself is never mounted or written.
+# husky: persist is f2fs. One dd copy in $RUN on a writable loop device,
+# mounted with normal recovery (the copy only); persist itself is never
+# attached, mounted or written.
 f2fs_phone() {
   phone
   local p=$t/p
@@ -427,12 +428,20 @@ f2fs_phone() {
   { head -c 1024 /dev/zero; printf '\x10\x20\xf5\xf2'; head -c $((2097152 - 1028)) /dev/zero; } > "$p/dev/sda5"
   echo 4096 > "$p/sys/sda5/size"
   chmod 0444 "$p/dev/sda5"
+  : > "$p/dev/loop-control"
+  printf 'nodev\tproc\n\text4\n\tf2fs\n' > "$p/filesystems"
+  img=$p/run/omamobile-fp/persist-copy.img
+  cat > "$p/bin/modprobe" <<STUB
+#!/bin/bash
+echo "modprobe \$*" >> "$p/f2fs.log"
+STUB
   cat > "$p/bin/losetup" <<STUB
 #!/bin/bash
 echo "losetup \$*" >> "$p/f2fs.log"
 case "\$1" in
-  -r) [[ \$2 == -f && \$3 == --show && \$4 == "$p/run/omamobile-fp/persist-copy.img" ]] || exit 1; echo /dev/loop9 ;;
-  -d) exit 0 ;;
+  -f) [[ \$2 == --show && \$3 == "$img" && \$# == 3 ]] || exit 1; touch "$p/attached"; echo /dev/loop9 ;;
+  -j) [[ \$2 == "$img" ]] || exit 1; [[ ! -e "$p/attached" ]] || echo "/dev/loop9: []: (\$2)" ;;
+  -d) [[ \$2 == /dev/loop9 ]] || exit 1; [[ -e "$p/detach-fails" ]] && exit 1; rm -f "$p/attached" ;;
   *) exit 1 ;;
 esac
 STUB
@@ -440,19 +449,32 @@ STUB
 #!/bin/bash
 echo "mount \$*" >> "$p/f2fs.log"
 [[ -e "$p/mount-fails" ]] && exit 32
-[[ "\$*" == "-t f2fs -o ro,norecovery,nodev,nosuid,noexec /dev/loop9 "* ]] || exit 1
+[[ "\$*" == "-t f2fs -o nodev,nosuid,noexec /dev/loop9 "* && \$# == 6 ]] || exit 1
 cp -a "$p/persistfs/." "\$6/"
+echo "/dev/loop9 \$6 f2fs rw,nodev,nosuid,noexec 0 0" >> "$p/mounts"
 STUB
   cat > "$p/bin/umount" <<STUB
 #!/bin/bash
 echo "umount \$*" >> "$p/f2fs.log"
-find "\$1" -mindepth 1 -delete
+[[ -e "$p/umount-fails" ]] && exit 32
+[[ -e "$p/umount-busy" && \$1 != -l ]] && exit 32
+m=\${@: -1}
+find "\$m" -mindepth 1 -delete
+grep -v " \$m " "$p/mounts" > "$p/mounts.new" || true; mv "$p/mounts.new" "$p/mounts"
 STUB
-  chmod +x "$p/bin/losetup" "$p/bin/mount" "$p/bin/umount"
+  # cp, but a read error on persist:/ss/nsp when the case sets it
+  cat > "$p/bin/cp" <<STUB
+#!/bin/bash
+[[ -e "$p/nsp-read-fails" && \$2 == */persist-copy.mnt/ss/nsp ]] && { echo "cp: error reading '\$2': Input/output error" >&2; exit 1; }
+exec $(command -v cp) "\$@"
+STUB
+  chmod +x "$p/bin/modprobe" "$p/bin/losetup" "$p/bin/mount" "$p/bin/umount" "$p/bin/cp"
 }
 f2fs_clean() {
-  [[ ! -e $t/p/run/omamobile-fp/persist-copy.img && ! -e $t/p/run/omamobile-fp/persist-copy.mnt ]] ||
-    fail "the persist copy and its mount point are gone ($1)"
+  [[ ! -e $t/p/run/omamobile-fp/persist-copy.img && ! -e $t/p/run/omamobile-fp/persist-copy.mnt && ! -e $t/p/attached ]] ||
+    fail "the persist copy, its loop and its mount point are gone ($1)"
+  grep -c persist-copy "$t/p/mounts" >/dev/null && fail "the copy is unmounted ($1)"
+  return 0
 }
 
 f2fs_phone
@@ -460,17 +482,22 @@ before=$(sha256sum < "$t/p/dev/sda5")
 DEV=husky pf || { cat "$t/out"; fail "husky (f2fs persist): a first start passes"; }
 cmp -s "$S/persist-ss/0" "$t/p/persistfs/ss/0" || fail "f2fs: persist:/ss/0 copied"
 cmp -s "$S/persist-ss/nsp" "$t/p/persistfs/ss/nsp" || fail "f2fs: persist:/ss/nsp copied"
-grep -v -e '^losetup -r -f --show ' -e '^losetup -d /dev/loop9$' \
-  -e '^mount -t f2fs -o ro,norecovery,nodev,nosuid,noexec /dev/loop9 ' -e '^umount ' "$t/p/f2fs.log" &&
-  fail "f2fs: only a read-only loop of the copy, mounted ro,norecovery"
+grep -v -e '^modprobe -a -q f2fs loop$' -e '^losetup -f --show ' -e '^losetup -j ' -e '^losetup -d /dev/loop9$' \
+  -e '^mount -t f2fs -o nodev,nosuid,noexec /dev/loop9 ' -e '^umount ' "$t/p/f2fs.log" &&
+  fail "f2fs: only a loop of the copy, mounted with recovery, nodev,nosuid,noexec"
 grep -c "$t/p/dev/sda5" "$t/p/f2fs.log" >/dev/null && fail "f2fs: persist itself is never attached or mounted"
-[[ $(grep -c '^losetup -d' "$t/p/f2fs.log") == $(grep -c '^losetup -r' "$t/p/f2fs.log") ]] || fail "f2fs: every loop detached"
+grep -c norecovery "$t/p/f2fs.log" >/dev/null && fail "f2fs: the copy is mounted with recovery"
+[[ $(grep -c '^losetup -f' "$t/p/f2fs.log") == 1 && $(grep -c '^mount ' "$t/p/f2fs.log") == 1 ]] ||
+  fail "f2fs: a first start (provision + guard) copies and mounts persist once"
+[[ $(grep -c '^losetup -d' "$t/p/f2fs.log") == 1 ]] || fail "f2fs: the loop detached"
 [[ $(sha256sum < "$t/p/dev/sda5") == "$before" ]] || fail "f2fs: persist unchanged"
+[[ ! -e $t/p/run/omamobile-fp/persist-ss.read ]] || fail "f2fs: the read cache is removed after the guard"
 f2fs_clean "first start"
-newboot
+newboot; rm -f "$t/p/f2fs.log"
 DEV=husky pf || { cat "$t/out"; fail "f2fs: the next boot checks persist:/ss/0 and passes"; }
+[[ $(grep -c '^losetup -f' "$t/p/f2fs.log") == 1 ]] || fail "f2fs: the check copies once"
 f2fs_clean "check"
-pass "husky f2fs persist: read from a deleted ro copy, persist never mounted"
+pass "husky f2fs persist: one copy per start, recovery on the copy only, persist never attached"
 
 f2fs_phone; : > "$t/p/persistfs/ss/0"
 DEV=husky pf || { cat "$t/out"; fail "f2fs: an empty /ss/0 passes"; }
@@ -481,7 +508,60 @@ DEV=husky pf && fail "f2fs: no /ss/0 refused"
 f2fs_clean "no /ss/0"
 f2fs_phone; rm -f "$t/p/persistfs/ss/0"; mkdir "$t/p/persistfs/ss/0"
 DEV=husky pf && fail "f2fs: a directory /ss/0 is not an empty TDP"
-pass "f2fs: an empty /ss/0 is an empty copy; a missing or non-regular one is refused"
+f2fs_clean "directory /ss/0"
+f2fs_phone; rm -f "$t/p/persistfs/ss/nsp"
+DEV=husky pf || { cat "$t/out"; fail "f2fs: no /ss/nsp (mounted fine) passes"; }
+[[ ! -e $S/persist-ss/nsp ]] && grep -c 'persist has no /ss/nsp' "$t/out" >/dev/null || fail "f2fs: an absent nsp is recorded as absent"
+pass "f2fs: an empty /ss/0 is an empty copy; a missing or non-regular one is refused; an absent nsp is absent"
+
+f2fs_phone; touch "$t/p/nsp-read-fails"
+DEV=husky pf && fail "f2fs: a failed nsp read is refused"
+grep -c "can't read persist:/ss/nsp" "$t/out" >/dev/null || { cat "$t/out"; fail "f2fs: says the nsp read failed"; }
+[[ ! -e $S/provenance && ! -e $S/persist-ss/0 ]] || fail "f2fs: a failed nsp read is never recorded as no nsp"
+f2fs_clean "failed nsp read"
+pass "f2fs: a failed /ss/nsp read dies, nothing recorded"
+
+f2fs_phone; mkdir "$t/p/elsewhere"; mv "$t/p/persistfs/ss/"* "$t/p/elsewhere/"; rmdir "$t/p/persistfs/ss"
+ln -s "$t/p/elsewhere" "$t/p/persistfs/ss"
+DEV=husky pf && fail "f2fs: a symlinked /ss is refused"
+grep -c 'goes through a symlink' "$t/out" >/dev/null || { cat "$t/out"; fail "f2fs: says /ss is a symlink"; }
+[[ ! -e $S/provenance ]] || fail "f2fs: nothing recorded through a symlink"
+f2fs_clean "symlinked /ss"
+f2fs_phone; mv "$t/p/persistfs/ss/0" "$t/p/persistfs/real0"; ln -s ../real0 "$t/p/persistfs/ss/0"
+DEV=husky pf && fail "f2fs: a symlinked /ss/0 inside the copy is refused"
+f2fs_clean "symlinked /ss/0"
+pass "f2fs: a symlink anywhere in /ss/0 or /ss/nsp is refused"
+
+f2fs_phone; touch "$t/p/umount-fails"
+DEV=husky pf && fail "f2fs: a failed umount is refused"
+grep -c "can't unmount or detach" "$t/out" >/dev/null || { cat "$t/out"; fail "f2fs: says the umount failed"; }
+grep -c '^umount -l ' "$t/p/f2fs.log" >/dev/null || fail "f2fs: umount -l tried before giving up"
+[[ ! -e $S/provenance ]] || fail "f2fs: nothing recorded after a failed umount"
+rm -f "$t/p/umount-fails" "$t/p/f2fs.log" "$t/p/run/omamobile-fp/storageproxyd-started"
+DEV=husky pf && fail "f2fs: a copy still mounted is refused next time"
+grep -c 'still mounted' "$t/out" >/dev/null || { cat "$t/out"; fail "f2fs: says the copy is still mounted"; }
+grep -c '^mount ' "$t/p/f2fs.log" >/dev/null && fail "f2fs: nothing stacked on a stale mount"
+f2fs_phone; touch "$t/p/umount-busy"
+DEV=husky pf || { cat "$t/out"; fail "f2fs: a busy umount falls back to umount -l"; }
+f2fs_clean "lazy umount"
+f2fs_phone; touch "$t/p/detach-fails"
+DEV=husky pf && fail "f2fs: a failed detach is refused"
+rm -f "$t/p/detach-fails"; rm -f "$t/p/run/omamobile-fp/storageproxyd-started"
+[[ -e $t/p/attached ]] || fail "f2fs: (the loop is still there)"
+DEV=husky pf || { cat "$t/out"; fail "f2fs: a loop left on the copy is swept (losetup -j) on the next start"; }
+f2fs_clean "swept loop"
+pass "f2fs: a failed umount refuses (umount -l tried), a lazy one passes, a left loop is swept"
+
+f2fs_phone; printf 'nodev\tproc\n\text4\n' > "$t/p/filesystems"
+DEV=husky pf && fail "f2fs: no f2fs in the kernel is refused"
+grep -c 'the kernel has no f2fs' "$t/out" >/dev/null || { cat "$t/out"; fail "f2fs: says f2fs is missing"; }
+grep -c '^modprobe -a -q f2fs loop$' "$t/p/f2fs.log" >/dev/null || fail "f2fs: modprobe f2fs loop tried"
+grep -c -e '^losetup' -e '^mount' "$t/p/f2fs.log" >/dev/null && fail "f2fs: nothing attached without f2fs"
+[[ ! -e $t/p/run/omamobile-fp/persist-copy.img ]] || fail "f2fs: nothing copied without f2fs"
+f2fs_phone; rm -f "$t/p/dev/loop-control"
+DEV=husky pf && fail "f2fs: no loop-control is refused"
+grep -c 'no loop devices' "$t/out" >/dev/null || { cat "$t/out"; fail "f2fs: says loop is missing"; }
+pass "f2fs: no f2fs module or no loop devices: refused up front with a clear reason"
 
 f2fs_phone; touch "$t/p/mount-fails"
 DEV=husky pf && fail "f2fs: a failed mount is refused"
@@ -490,15 +570,11 @@ f2fs_clean "failed mount"; [[ ! -e $S/provenance ]] || fail "f2fs: nothing recor
 f2fs_phone; echo 99999999999 > "$t/p/sys/sda5/size"
 DEV=husky pf && fail "f2fs: no room for the copy is refused"
 grep -c 'not enough room' "$t/out" >/dev/null || { cat "$t/out"; fail "f2fs: says there is no room"; }
-[[ ! -e $t/p/f2fs.log ]] || fail "f2fs: nothing attached without room"
+grep -c -e '^losetup' "$t/p/f2fs.log" >/dev/null && fail "f2fs: nothing attached without room"
 f2fs_phone; echo 8192 > "$t/p/sys/sda5/size"
 DEV=husky pf && fail "f2fs: a short copy is refused"
-[[ ! -e $t/p/f2fs.log ]] || fail "f2fs: a short copy is never attached"
+grep -c -e '^losetup -f' "$t/p/f2fs.log" >/dev/null && fail "f2fs: a short copy is never attached"
 f2fs_clean "short copy"
-f2fs_phone; mkdir -p "$t/p/run/omamobile-fp/persist-copy.mnt"
-echo "/dev/loop9 $t/p/run/omamobile-fp/persist-copy.mnt f2fs ro 0 0" > "$t/p/mounts"
-DEV=husky pf && fail "f2fs: a copy still mounted is refused"
-[[ ! -e $t/p/f2fs.log ]] || fail "f2fs: nothing stacked on a stale mount"
 pass "f2fs: a failed mount, no room or a short copy: refused, cleaned up"
 
 if command -v mkfs.f2fs >/dev/null; then
