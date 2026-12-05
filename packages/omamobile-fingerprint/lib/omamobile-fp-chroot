@@ -37,13 +37,14 @@
 # Safety before storageproxyd (preflight; FINGERPRINT-PLAN F19 and
 # section 4). Every start runs storageproxyd, and Trusty's storage writes
 # the RPMB, so:
-#   - consent: the RPMB writes are permanent and shared with the stock OS,
-#     so nothing starts until root has said yes once with
+#   - consent: the RPMB writes are permanent and shared with the stock OS.
+#     Only the boards marked AUTO_START=1 in the case below (the 7 Pro and
+#     the 9a) start on their own; every other board, and any board the
+#     runner doesn't know, starts nothing until root has said yes once with
 #     `/usr/lib/omamobile-fp/omamobile-fp-ctl consent --i-understand-rpmb-is-permanent`, which
-#     writes $STATE/rpmb-consent (an upgrade from before 0.1.22 where
-#     storageproxyd already ran writes it too: omamobile-fingerprint.install).
-#     The unit is skipped without it (ConditionPathExists); this check stays
-#     for every other way in (off-reason no-consent);
+#     writes $STATE/rpmb-consent (an upgrade from before 0.1.23 where
+#     storageproxyd already ran writes it too: omamobile-fingerprint.install)
+#     (off-reason no-consent);
 #   - the read-only copies (the 7 Pro): at the first start it copies
 #     mfg_data (dd) and persist:/ss/0 and /ss/nsp (debugfs, which reads the
 #     partition without mounting it) into $STATE and records their sha256 in
@@ -84,16 +85,24 @@ fp_device() {
   local c
   c=$(tr '\0' '\n' < /proc/device-tree/compatible 2>/dev/null || true)
   case $c in
+    *google,gs201-cheetah*) echo cheetah ;;
     *google,zumapro-tegu*) echo tegu ;;
     *google,zuma-husky*) echo husky ;;
     *google,zumapro-stallion*) echo stallion ;;
     *google,gs201-panther*) echo panther ;;
-    *) echo cheetah ;;
+    *) echo unknown ;;
   esac
 }
 # From the board's compatible string; only test/preflight may override it
 DEVICE=$(fp_device)
 [[ ${OMAMOBILE_FP_TEST:-} == 1 ]] && DEVICE=${OMAMOBILE_FP_DEVICE:-$DEVICE}
+# Which boards start storageproxyd on their own: AUTO_START=1 in their case
+# entry below (the 7 Pro and the 9a only). Every other board needs root's
+# RPMB consent ($STATE/rpmb-consent, see the header).
+AUTO_START=0 KNOWN_BOARD=1
+# A board the runner doesn't know keeps the old fallback to the 7 Pro's
+# settings, but never starts on its own: it needs consent too.
+[[ $DEVICE == unknown ]] && DEVICE=cheetah KNOWN_BOARD=0
 # Our touchscreen driver's input device name (synaptics_tcm); panther's
 # case replaces it.
 TOUCH_NAME="Synaptics TouchComm Touchscreen"
@@ -104,7 +113,7 @@ case $DEVICE in
     # the 7 Pro's HAL got a bare "on" and the circle after pointer down,
     # and matches with both
     PANEL=1440x3120 PANEL_HZ=60 PANEL_STATE=on LHBM_FIRST=0
-    PANEL_NAME=sdc-s6e3hc4 MAP_STORES=0 ;;
+    PANEL_NAME=sdc-s6e3hc4 MAP_STORES=0 AUTO_START=${KNOWN_BOARD:-1} ;;
   tegu)
     TA=g7a.app
     KEYMINT=/vendor/bin/hw/android.hardware.security.keymint-service.rust.trusty
@@ -114,7 +123,7 @@ case $DEVICE in
     # the 9a's HAL parses the rate after the "@" of gs_panel's state line
     # ("On: WxH@Hz") and captures at pointer down, so the circle comes first
     PANEL=1080x2424 PANEL_HZ=120 PANEL_STATE="On: 1080x2424@120" LHBM_FIRST=1
-    PANEL_NAME=google-tg4c MAP_STORES=1 ;;
+    PANEL_NAME=google-tg4c MAP_STORES=1 AUTO_START=1 ;;
   stallion)
     # the Pixel 10a: the 9a's HAL family and Rust KeyMint against g7b.app,
     # its STAEA panel (the bootloader's "google-staea", driven by
@@ -476,8 +485,9 @@ tdp_guard() {
 # Everything before storageproxyd. On success the marker is set: from here
 # on this boot's storage proxy counts as started, even if a later step fails.
 preflight() {
-  # First, before any copy, marker or proxy
-  [[ -f $CONSENT && ! -L $CONSENT ]] ||
+  # First, before any copy, marker or proxy: a board off the automatic list
+  # needs root's consent
+  [[ $AUTO_START == 1 ]] || [[ -f $CONSENT && ! -L $CONSENT ]] ||
     refuse no-consent "no RPMB consent ($CONSENT): fingerprint's secure storage writes the phone's RPMB, permanently, and shares it with the stock OS. To allow it, run as root: /usr/lib/omamobile-fp/omamobile-fp-ctl consent --i-understand-rpmb-is-permanent"
   if [[ -e $MARKER ]]; then
     die "secure storage already ran this boot ($(sed "s/ token .*//" "$MARKER" 2>/dev/null || true)): Trusty keeps its storage state until a reboot, and a second storage proxy in the same boot can crash it. Reboot to start fingerprint again"
@@ -849,7 +859,7 @@ case ${1:-} in
   check) check ;;
   preflight) preflight ;;
   paths) printf '%s\n' "device=$DEVICE" "state=$STATE" "run=$RUN" "sysblock=$SYSBLOCK" "devdir=$DEVDIR" \
-           "mounts=$MOUNTS" "boot_id=$BOOT_ID_FILE" "uidir=$UIDIR" ;;
+           "mounts=$MOUNTS" "boot_id=$BOOT_ID_FILE" "uidir=$UIDIR" "auto_start=$AUTO_START" ;;
   start) start "${2:-bridge}" ;;
   ns) shift; ns "$@" ;;
   run) shift; run "$@" ;;
