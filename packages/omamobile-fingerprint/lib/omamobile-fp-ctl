@@ -9,8 +9,8 @@ RESETLOCKOUT, STATUS (case does not matter).
 
     omamobile-fp-ctl consent --i-understand-rpmb-is-permanent
 
-writes /var/lib/omamobile-fp/rpmb-consent (root only): omamobile-fp-chroot
-starts nothing without it, because every start runs storageproxyd and
+writes /var/lib/omamobile-fp/rpmb-consent (root only): on every phone but
+the 7 Pro and the 9a, omamobile-fp-chroot starts nothing without it, because every start runs storageproxyd and
 Trusty's secure storage writes the phone's RPMB, permanently, shared with
 the stock OS. Without the flag it only explains this and exits 1.
 
