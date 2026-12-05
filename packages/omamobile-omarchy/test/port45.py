@@ -118,7 +118,7 @@ def actual(t, ex, version, make_root, run, ok, read, series, package, parse_qml)
        and 'if (!fingerprintPaused && !fingerprintHeldBack) fingerprintRetryTimer.restart()' in lock_wiring
        and 'if (fingerprintHeldBack) return' in lock_wiring.split('function settleFingerprintAttempt(', 1)[-1].split('var now', 1)[0],
        'real4.5: fingerprint is held back inside startFingerprint, no retry while held (0040)')
-    ok('if (result === PamResult.Success) {\n        root.passStrongAuth(pin)\n        root.finishUnlock()' in completed
+    ok('if (result === PamResult.Success) {\n        root.passStrongAuth(pin)\n        root.beginUnlock(false)' in completed
        and 'var pin = root.pendingPassword' in completed
        and not any('logEvent' in l and ('pin' in l.lower() and 'pinVisible' not in l) for l in lock_wiring.splitlines())
        and 'path: "/run/omamobile-lock/strongauth.sock"' in lock_wiring
@@ -174,6 +174,40 @@ def actual(t, ex, version, make_root, run, ok, read, series, package, parse_qml)
         got = got + (p_only,)
     ok(got == (4, 5, 5, 0, 0, 1, 4),
        'real4.5: the lock\'s check fails closed without the check or its PAM line, passes PAM_USER (0040: %s)' % (got,))
+    # The unlock animation (0041): a 400 ms cap, a lock request cancels it,
+    # no input while it plays, nothing drawn outside the lock surface.
+    cap = lock_wiring.split('id: unlockCapTimer', 1)[-1].split('}', 1)[0]
+    ok('interval: 400' in cap and 'root.finishUnlock()' in cap
+       and 'if (root.unlocking) root.cancelUnlock()' in lock_wiring.split('function lock(): string {', 1)[-1].split('}', 1)[0]
+       and 'inputEnabled: root.lockRequested && !root.unlocking' in lock_wiring
+       and 'root.beginUnlock(false)' in lock_wiring and 'beginUnlock(true)' in lock_wiring
+       and lock_wiring.count('PanelWindow {') == 1,
+       'real4.5: the unlock animation is capped at 400 ms, cancelled by a lock request, on the lock surface (0041)')
+    # Ids declared inside the lock surface's component (lockView, ...) are
+    # out of scope for the Service's own functions: a reference from outside
+    # is a ReferenceError at the first lock, and the phone never locks.
+    import re
+    start = lock_wiring.find('WlSessionLockSurface {')
+    depth, end = 0, -1
+    for k in range(start, len(lock_wiring)):
+        if lock_wiring[k] == '{':
+            depth += 1
+        elif lock_wiring[k] == '}':
+            depth -= 1
+            if depth == 0:
+                end = k
+                break
+    inner = lock_wiring[start:end] if start >= 0 and end > 0 else ''
+    outer = lock_wiring[:start] + lock_wiring[end:]
+    leaks = [i for i in re.findall(r'\bid: (\w+)', inner) if re.search(r'\b%s\.' % i, outer)]
+    ok(inner and 'id: lockView' in inner and not leaks,
+       'real4.5: nothing outside the lock surface reaches an id declared inside it (0041: %s)' % leaks)
+    cancel = lock_wiring.split('function cancelUnlock() {', 1)[-1].split('\n  }\n', 1)[0]
+    begin = lock_wiring.split('function beginUnlock(fromFingerprint) {', 1)[-1].split('\n  }\n', 1)[0]
+    ok('fingerprintAuthenticating = false' in cancel and 'fingerprintReachTimer.stop()' in cancel
+       and 'armFingerprintRetry(' in cancel and 'if (displayDark ||' in begin
+       and 'unlockSerial: root.unlockSerial' in lock_wiring and 'unlockRequest: root.unlockPlaying' in lock_wiring,
+       'real4.5: a cancelled unlock lets the next attempt start, a dark display unlocks at once, the view is driven by binding (0041)')
     about = read(root, 'usr/bin/omarchy-launch-about')
     ok('layout_room()' in about and 'about_fastfetch "${logo_args[@]}"' in about
        and 'about_fastfetch "${measure_args[@]}" --pipe false' in about,

@@ -1190,5 +1190,70 @@ Item {
       toPin()
       verify(one("keypadFingerprintHint").visible, "the hint is back")
     }
+
+    // The unlock animation (patch 0041): its length per choice, the end
+    // signalled within the 400 ms cap, from the sensor for a finger and
+    // from the enter key for a PIN, none with reduce-motion.
+    function test_unlock_animation_lengths() {
+      compare(harness.view.unlockDuration("ripple"), 240)
+      compare(harness.view.unlockDuration("lift"), 220)
+      compare(harness.view.unlockDuration("fade"), 180)
+      compare(harness.view.unlockDuration("off"), 0)
+      compare(harness.view.playUnlock("off", true), 0, "off plays nothing")
+      compare(one("lockUnlockAnimation").visible, false)
+    }
+    function test_unlock_ripple_from_the_sensor_ends_in_time() {
+      aroundSensor()
+      setSensor(JSON.stringify({ op: "idle", x: 717, y: 2360, r: 121, w: 1440, h: 3120 }))
+      settle()
+      var ends = 0
+      harness.view.unlockAnimationFinished.connect(function() { ends += 1 })
+      var started = Date.now()
+      compare(harness.view.playUnlock("ripple", true), 240)
+      verify(one("lockUnlockAnimation").visible && one("lockUnlockRing").visible, "the ring plays")
+      compare(one("lockUnlockAnimation").enabled, false, "it takes no input")
+      fuzzyCompare(harness.view.unlockY, (harness.view.sensorTopY + harness.view.sensorBottomY) / 2, 1, "from the sensor")
+      tryVerify(function() { return ends === 1 }, 400, "the end is signalled within the cap")
+      verify(Date.now() - started < 400, "in " + (Date.now() - started) + " ms")
+      compare(one("lockUnlockVeil").opacity, 1, "the lock has faded to the background")
+      harness.view.resetUnlock()
+      compare(one("lockUnlockAnimation").visible, false, "a new lock starts clear")
+    }
+    function test_unlock_from_the_enter_key() {
+      toPin()
+      harness.view.playUnlock("ripple", false)
+      var pad = one("lockKeypad")
+      verify(harness.view.unlockX > pad.x + pad.width / 2 && harness.view.unlockY > pad.y + pad.height / 2,
+             "from the pad's bottom right")
+      harness.view.resetUnlock()
+    }
+    function test_unlock_lift_and_fade_have_no_ring() {
+      harness.view.playUnlock("lift", false)
+      compare(one("lockUnlockRing").visible, false)
+      harness.view.resetUnlock()
+      harness.view.playUnlock("fade", false)
+      compare(one("lockUnlockRing").visible, false)
+      harness.view.resetUnlock()
+    }
+    // The lock Service drives it through bindings: a serial with a style
+    // plays, a serial with "" clears.
+    function test_unlock_driven_by_the_serial() {
+      harness.view.unlockRequest = "fade"
+      harness.view.unlockFromFingerprint = false
+      harness.view.unlockSerial += 1
+      verify(one("lockUnlockAnimation").visible, "a serial plays the requested style")
+      compare(one("lockUnlockRing").visible, false)
+      harness.view.unlockRequest = ""
+      harness.view.unlockSerial += 1
+      compare(one("lockUnlockAnimation").visible, false, "an empty request clears it")
+      compare(harness.view.unlockProgress, 0)
+    }
+    function test_unlock_reduce_motion_plays_nothing() {
+      Commons.Style.reduceMotion = true
+      var ms = harness.view.playUnlock("ripple", true)
+      Commons.Style.reduceMotion = false
+      compare(ms, 0)
+      compare(one("lockUnlockAnimation").visible, false)
+    }
   }
 }
