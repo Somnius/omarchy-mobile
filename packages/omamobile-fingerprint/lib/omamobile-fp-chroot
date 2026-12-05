@@ -54,7 +54,8 @@
 #   - husky: TDP is the partition trusty_persist (persist:/ss/0 must be
 #     stock's link to it); tdp.img is a read-only dd of it, served as a loop
 #     device. Its guard refuses when the partition no longer matches the
-#     record (stock wrote it), not when Linux wrote tdp.img (as on the 9a);
+#     record (stock wrote it) or tdp.img no longer does (Linux wrote it),
+#     as cheetah's;
 #   - the TDP guard: no storageproxyd without the TDP copy (an empty TDP
 #     against stock's RPMB anchor could break stock's persistent store for
 #     good), and none once the copy, or persist:/ss/0 itself, no longer
@@ -704,11 +705,11 @@ provision_part() {
   say "recorded in $PROVENANCE: $(awk '!/^#/ {printf "%s %.16s  ", $2, $1}' "$PROVENANCE")"
 }
 
-# husky's guard. tdp.img: as tegu's guard, it must be there (a regular
-# file, not the persist-ss/0 fallback), and Linux's writes to it are NOT a
-# refusal: tdp.img is the store Linux's storageproxyd owns under decision A
-# (tegu doesn't hash it at all); a drift from the record is only logged.
-# This differs from cheetah, whose guard refuses once its copy changed.
+# husky's guard. tdp.img: it must be there (a regular file, not tegu's
+# persist-ss/0 fallback) and, as cheetah's copy, still match its recorded
+# hash: once Linux wrote TDP, stock's trusty_persist no longer matches the
+# RPMB anchor both share (F19), so a changed tdp.img refuses the start.
+# tegu's guard (MAP_STORES) is unchanged: it doesn't hash tdp.img.
 # trusty_persist: cheetah's "persist:/ss/0 changed" check moved onto the
 # partition. A fresh read-only sha256 (sha256sum opens the PARTNAME node
 # read-only, never the by-name path from persist) must equal the record,
@@ -723,7 +724,7 @@ tdp_guard_part() {
   [[ -n $(recorded trusty_persist) ]] || die "$PROVENANCE has no trusty_persist line"
   got=$(sha "$STATE/tdp.img")
   [[ $got == "$want" ]] ||
-    say "note: tdp.img differs from its first copy (sha256 ${got:0:16}, recorded ${want:0:16}): Linux's storageproxyd wrote it, as expected after a start (decision A; stock's trusty_persist no longer matches the RPMB)"
+    refuse "$STATE/tdp.img changed since the record (sha256 ${got:0:16}, recorded ${want:0:16}): Linux wrote TDP, so stock's trusty_persist no longer matches the shared RPMB anchor. Refusing to start: ask (FINGERPRINT-PLAN F19)"
   p=$(ro_part persist)
   t=$(ro_part trusty_persist)
   check_tdp_link "$p"
