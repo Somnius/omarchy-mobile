@@ -108,3 +108,12 @@ assert.strictEqual(M.recChip(0, 5000), "")
 assert.strictEqual(M.recChip(100, 165000), "1:05")
 assert.strictEqual(M.recChip(100, 50000), "0:00", "clock behind the start")
 console.log("ok - status model: screen recording chip")
+
+const WIFI = 1, WIRED = 2
+const awareUnmanaged = { type: WIFI, connected: false, nmManaged: false, name: "aware_nmi0" }
+const p2pManaged = { type: WIFI, connected: false, nmManaged: true, name: "p2p-dev-wlan0" }
+const wlan0 = { type: WIFI, connected: false, nmManaged: true, name: "wlan0" }
+const wiredConn = { type: WIRED, connected: true, name: "eth0" }
+assert.strictEqual(M.findDevice([wiredConn, awareUnmanaged, p2pManaged, wlan0], WIFI), wlan0)
+assert.strictEqual(M.findDevice([awareUnmanaged], WIFI), awareUnmanaged)
+console.log("ok - status model: managed primary Wi-Fi selection")
