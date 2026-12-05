@@ -250,6 +250,11 @@ for f in prebuilt/omamobile-fp-shim.so prebuilt/omamobile-fp-bridge; do
 done
 grep -c /system/bin/linker64 prebuilt/omamobile-fp-bridge >/dev/null ||
   fail "the bridge is not a bionic executable"
+# omamobile-omarchy's strong-auth-check refuses a state file without
+# last_lockout_uptime (fails closed): an older bridge would hold
+# fingerprint back for good.
+grep -a -c 'last_lockout_uptime' prebuilt/omamobile-fp-bridge >/dev/null ||
+  fail "prebuilt/omamobile-fp-bridge doesn't publish last_lockout_uptime: rebuild it (fingerprint/Makefile)"
 # The prebuilt is built by hand, so it can be older than its source: a
 # bridge from before --panel rejects it and exits, and fingerprint stops on
 # every phone. It must know every option the runner passes it.
