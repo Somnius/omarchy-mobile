@@ -629,7 +629,7 @@ check_tdp_link() { # $1 persist's device
   l=$(cat "$F2FS_OUT/ss/0.link" 2>/dev/null) || die "can't read the persist:/ss/0 check"
   [[ $l != !* ]] ||
     refuse "persist:/ss/0 is not a symlink (${l#!}): on husky stock links it to by-name/trusty_persist. Not starting: ask (ROW13 husky TDP layout)"
-  [[ $l == */by-name/trusty_persist ]] ||
+  [[ $l == by-name/trusty_persist || $l == */by-name/trusty_persist ]] ||
     refuse "persist:/ss/0 links to $l, not by-name/trusty_persist. Not starting: ask (ROW13 husky TDP layout)"
 }
 

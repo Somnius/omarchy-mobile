@@ -576,6 +576,12 @@ DEV=husky pf && fail "husky: an empty record with a different tdp.img is refused
 newboot; rm -f "$S/tdp.img"
 DEV=husky pf && fail "husky: an empty record and no tdp.img is refused"
 [[ ! -e $S/tdp.img ]] || fail "husky: never recreated behind an empty record"
+f2fs_phone; rm -f "$t/p/persistfs/ss/0"; ln -s by-name/trusty_persist "$t/p/persistfs/ss/0"
+DEV=husky pf || { cat "$t/out"; fail "husky: a bare by-name/trusty_persist link passes"; }
+f2fs_clean "bare link"
+f2fs_phone; rm -f "$t/p/persistfs/ss/0"; ln -s /dev/block/by-name/trusty_persist_b "$t/p/persistfs/ss/0"
+DEV=husky pf && fail "husky: a link to trusty_persist_b is refused"
+f2fs_clean "suffix link"
 pass "husky: wrong, regular, missing or changed /ss/0 link, writable trusty_persist, empty record: refused"
 
 # storageproxyd's args: husky stock's (no -f/-m) even with both images; the 9a maps
