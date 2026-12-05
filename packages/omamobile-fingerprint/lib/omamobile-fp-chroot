@@ -184,6 +184,7 @@ RUN=/run/omamobile-fp
 SYSBLOCK=/sys/class/block
 DEVDIR=/dev
 MOUNTS=/proc/mounts
+FILESYSTEMS=/proc/filesystems
 BOOT_ID_FILE=/proc/sys/kernel/random/boot_id
 # test/preflight points these at a fake tree; nothing else may
 if [[ ${OMAMOBILE_FP_TEST:-} == 1 ]]; then
@@ -191,6 +192,7 @@ if [[ ${OMAMOBILE_FP_TEST:-} == 1 ]]; then
   SYSBLOCK=${OMAMOBILE_FP_SYSBLOCK:-$SYSBLOCK}
   DEVDIR=${OMAMOBILE_FP_DEVDIR:-$DEVDIR}
   MOUNTS=${OMAMOBILE_FP_MOUNTS:-$MOUNTS}
+  FILESYSTEMS=${OMAMOBILE_FP_FILESYSTEMS:-$FILESYSTEMS}
   BOOT_ID_FILE=${OMAMOBILE_FP_BOOT_ID:-$BOOT_ID_FILE}
 fi
 PROVENANCE=$STATE/provenance
@@ -372,41 +374,97 @@ persist_fs() { # $1 the partition's device
 }
 
 # f2fs (husky): debugfs can't read it, and persist is stock's, so it is
-# never mounted. Copy the partition with dd (a read-only open) into $RUN,
-# attach the copy to a read-only loop device, mount that ro,norecovery (no
-# roll-forward recovery, no checkpoint written; even if f2fs wanted to
-# write, the loop device and the copy are read-only and not persist), copy
-# the file out, then unmount, detach and delete the copy, whatever happened.
-# $4 tdp: an empty regular /ss/0 counts (as persist_dump_tdp).
-persist_dump_f2fs() { # $1 path in persist, $2 output, $3 the partition's device, $4 file|tdp
-  local img=$RUN/persist-copy.img mnt=$RUN/persist-copy.mnt loop="" rc=1 need avail
-  rm -f "$2"
+# never mounted or attached. dd (a read-only open, "if=" only) copies the
+# partition into $RUN; the PRIVATE COPY goes on a writable loop device and
+# is mounted with normal recovery (no ro, no norecovery). Why: after an
+# unclean stock shutdown, fsynced files can sit in the node log past the
+# last checkpoint, and only roll-forward recovery reaches them; norecovery
+# would read older data than stock does on its next boot. Recovery writes
+# the copy only, never persist. /ss/0 and /ss/nsp come from that one copy,
+# kept in $F2FS_OUT for the rest of this run (provision then tdp_guard: one
+# copy of persist per start). A read failure dies; only "mounted fine and
+# the file isn't there" counts as absent.
+F2FS_OUT=""
+f2fs_cleanup() { # quiet; 1 if the copy is still mounted or attached
+  local img=$RUN/persist-copy.img mnt=$RUN/persist-copy.mnt l rc=0
+  if awk -v m="$mnt" '$2 == m {f = 1} END {exit !f}' "$MOUNTS" 2>/dev/null; then
+    umount "$mnt" 2>/dev/null || umount -l "$mnt" 2>/dev/null || rc=1
+  fi
+  if [[ -e $img ]]; then
+    for l in $(losetup -j "$img" 2>/dev/null | cut -d: -f1); do
+      losetup -d "$l" 2>/dev/null || rc=1
+    done
+  fi
+  ((rc == 0)) || return 1
+  rmdir "$mnt" 2>/dev/null || rm -rf "$mnt" 2>/dev/null || true
+  rm -f "$img"
+}
+
+# One file of the mounted copy into $3: 0 copied, 1 absent; dies on
+# anything else (a read error, a symlink, a non-regular file).
+f2fs_take() { # $1 mount point, $2 path in persist, $3 output
+  local st err root real
+  st=$(LC_ALL=C stat -c %F -- "$1$2" 2>&1) || {
+    [[ $st == *"No such file or directory"* ]] && return 1
+    die "can't read persist:$2 from the copy ($st)"
+  }
+  root=$(realpath -e -- "$1") && real=$(realpath -e -- "$1$2") ||
+    die "can't resolve persist:$2 in the copy"
+  [[ $real == "$root$2" ]] ||
+    die "persist:$2 goes through a symlink ($real): not reading it"
+  [[ $st == "regular file" || $st == "regular empty file" ]] ||
+    die "persist:$2 is not a regular file ($st)"
+  err=$(cp -- "$1$2" "$3" 2>&1) || die "can't read persist:$2 from the copy ($err)"
+  return 0
+}
+
+persist_f2fs_read() { # $1 the partition's device; fills $F2FS_OUT or dies
+  local img=$RUN/persist-copy.img mnt=$RUN/persist-copy.mnt out=$RUN/persist-ss.read
+  local loop need avail old f
+  [[ -z $F2FS_OUT ]] || return 0
+  # f2fs and loop, before anything is copied
+  modprobe -a -q f2fs loop 2>/dev/null || true
+  grep -qw f2fs "$FILESYSTEMS" 2>/dev/null ||
+    die "the kernel has no f2fs (modprobe f2fs failed, not in $FILESYSTEMS): can't read husky's persist. Not starting"
+  [[ -e $DEVDIR/loop-control ]] ||
+    die "no loop devices ($DEVDIR/loop-control missing after modprobe loop): can't read persist's f2fs from a copy. Not starting"
   install -d -m 0700 "$RUN"
-  need=$(( $(cat "$SYSBLOCK/$3/size" 2>/dev/null || echo 0) * 512 ))
-  ((need > 0)) || { say "can't read the size of persist ($3)"; return 1; }
+  need=$(( $(cat "$SYSBLOCK/$1/size" 2>/dev/null || echo 0) * 512 ))
+  ((need > 0)) || die "can't read the size of persist ($1)"
   avail=$(df -P -B1 "$RUN" 2>/dev/null | awk 'NR == 2 {print $4}')
   [[ $avail =~ ^[0-9]+$ ]] && ((avail > need + 16777216)) ||
-    { say "not enough room in $RUN for a copy of persist ($need bytes, ${avail:-?} free)"; return 1; }
-  # a copy still mounted from a start whose umount failed: stop, don't stack
-  if [[ -d $mnt ]] && awk -v m="$mnt" '$2 == m {f = 1} END {exit !f}' "$MOUNTS" 2>/dev/null; then
-    say "$mnt is still mounted from an earlier read: reboot first"; return 1
+    die "not enough room in $RUN for a copy of persist ($need bytes, ${avail:-?} free)"
+  # a copy still mounted from a start whose cleanup failed: stop, don't stack
+  if awk -v m="$mnt" '$2 == m {f = 1} END {exit !f}' "$MOUNTS" 2>/dev/null; then
+    die "$mnt is still mounted from an earlier read: reboot first"
   fi
-  rm -rf "$img" "$mnt"
-  (umask 077; dd if="$DEVDIR/$3" of="$img" bs=1M iflag=fullblock status=none) &&
-    [[ $(stat -c %s "$img") == "$need" ]] &&
-    install -d -m 0700 "$mnt" &&
-    loop=$(losetup -r -f --show "$img") && [[ -n $loop ]] &&
-    mount -t f2fs -o ro,norecovery,nodev,nosuid,noexec "$loop" "$mnt" && {
-      if [[ -f $mnt$1 && ! -L $mnt$1 ]]; then
-        cp -- "$mnt$1" "$2" && { [[ -s $2 || $4 == tdp ]] && rc=0; }
-      fi
-      umount "$mnt" || rc=1
-    }
-  [[ -z $loop ]] || losetup -d "$loop" 2>/dev/null || true
-  rmdir "$mnt" 2>/dev/null || true
-  rm -f "$img"
-  ((rc == 0)) || rm -f "$2"
-  return "$rc"
+  f2fs_cleanup || die "can't detach a loop left on $img from an earlier read: reboot first"
+  rm -rf "$out" "$mnt"
+  install -d -m 0700 "$out" "$out/ss"
+  old=$(trap -p EXIT)
+  trap 'f2fs_cleanup || true' EXIT
+  (umask 077; dd if="$DEVDIR/$1" of="$img" bs=1M iflag=fullblock status=none) ||
+    die "can't copy persist ($1)"
+  [[ $(stat -c %s "$img") == "$need" ]] || die "the copy of persist is short"
+  install -d -m 0700 "$mnt"
+  loop=$(losetup -f --show "$img") && [[ -n $loop ]] || die "can't attach the copy of persist to a loop device"
+  # the copy is writable (recovery, above); nothing on it may run or be a device
+  mount -t f2fs -o nodev,nosuid,noexec "$loop" "$mnt" || die "can't mount the copy of persist (f2fs)"
+  for f in 0 nsp; do
+    f2fs_take "$mnt" "/ss/$f" "$out/ss/$f" || true
+  done
+  if [[ -n $old ]]; then eval "$old"; else trap - EXIT; fi
+  f2fs_cleanup || die "can't unmount or detach the copy of persist ($mnt): reboot before the next start"
+  F2FS_OUT=$out
+}
+
+# $4 tdp: an empty regular /ss/0 counts (as persist_dump_tdp).
+persist_dump_f2fs() { # $1 path in persist, $2 output, $3 the partition's device, $4 file|tdp
+  rm -f "$2"
+  persist_f2fs_read "$3"
+  [[ -f $F2FS_OUT$1 ]] || return 1
+  [[ -s $F2FS_OUT$1 || $4 == tdp ]] || return 1
+  cp -- "$F2FS_OUT$1" "$2" || die "can't copy $F2FS_OUT$1"
 }
 
 # Read one file out of persist's ext4 with debugfs: no mount, no journal
@@ -547,6 +605,7 @@ tdp_guard() {
   persist_dump_tdp "$tmp" "$p" || die "can't read persist:/ss/0 to check it against the copy"
   got=$(sha "$tmp")
   rm -f "$tmp"
+  [[ -z $F2FS_OUT ]] || rm -rf "$F2FS_OUT"
   [[ $got == "$want" ]] ||
     refuse "persist:/ss/0 changed since the copy was made (sha256 ${got:0:16}, recorded ${want:0:16}; did stock Android run?): the copy no longer matches the RPMB. Refusing to start: ask (FINGERPRINT-PLAN F19)"
   want=$(recorded mfg_data.img)
