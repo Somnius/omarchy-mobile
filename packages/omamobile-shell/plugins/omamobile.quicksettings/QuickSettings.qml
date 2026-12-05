@@ -1169,9 +1169,9 @@ Item {
   // totally (/var/lib/omamobile/privacy/nfc says "off": neard stopped, no
   // polling; omamobile-nfc-open keeps the switch blocked). The tile switches
   // through omamobile-privacy@nfc-off|on.service, as Settings > Connected
-  // devices > NFC does; polkit asks for the owner's PIN both ways, and a
-  // cancelled PIN changes nothing (the tile reads the state again). "No NFC"
-  // until a controller has probed.
+  // devices > NFC does; the sheet closes so polkit's PIN prompt is in front
+  // (it asks both ways), and a cancelled PIN changes nothing (the tile
+  // reads the state again). "No NFC" until a controller has probed.
   QtObject {
     id: nfc
 
@@ -1186,6 +1186,9 @@ Item {
 
     function toggle() {
       if (!available || nfcWrite.running) return
+      // Close the sheet first: the PIN prompt is a top-layer surface and
+      // would open behind quick settings (overlay) otherwise.
+      root.dismiss()
       nfcWrite.command = ["timeout", "122", "systemctl", "start", "omamobile-privacy@nfc-" + (enabled ? "off" : "on") + ".service"]
       nfcWrite.running = true
     }

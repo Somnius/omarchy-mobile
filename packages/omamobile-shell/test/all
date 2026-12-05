@@ -901,6 +901,7 @@ for u in omamobile-privacy@nfc-off.service omamobile-privacy@nfc-on.service; do 
 for u in omamobile-privacy@nfc-offx.service omamobile-privacy@mic-off.service xomamobile-privacy@nfc-off.service; do [[ $u =~ $re ]] && fail "the PIN rule matches only the two NFC units, not $u"; done
 grep -c '"rfkill", enabled ? "block" : "unblock", "nfc"' plugins/omamobile.quicksettings/QuickSettings.qml >/dev/null && fail "the NFC tile never switches rfkill itself (that would skip the PIN)"
 grep -c '"timeout", "122", "systemctl", "start", "omamobile-privacy@nfc-" + (enabled ? "off" : "on") + ".service"' plugins/omamobile.quicksettings/QuickSettings.qml >/dev/null || fail "the NFC tile switches through the privacy units"
+awk '/^    id: nfc$/,/^  }$/' plugins/omamobile.quicksettings/QuickSettings.qml | awk '/root.dismiss\(\)/{d=NR} /nfcWrite.running = true/{w=NR} END{exit !(d && w && d < w)}' || fail "the NFC tile closes quick settings before the PIN prompt (it would open behind the sheet)"
 pass "NFC off totally: the helper, the rule, the tile and nfc-open"
 grep -c '"omamobile-launch", "empty"' bin/omamobile-widget >/dev/null || fail "the widget agent's terminal gets an empty workspace"
 grep -c '"omamobile-launch", "show-with"' plugins/omamobile.switcher/Switcher.qml >/dev/null || fail "the switcher shows apps together"
