@@ -27,6 +27,10 @@
 #   the path overrides      -> ignored without OMAMOBILE_FP_TEST=1
 #   the inner start         -> refused without this boot's preflight token
 #   the 9a without tdp.img  -> refused
+#   husky                   -> tdp.img = a read-only dd of trusty_persist,
+#                              once; persist:/ss/0 must link to it; a changed
+#                              partition is refused, Linux's writes to
+#                              tdp.img are noted (as on the 9a)
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 RUNNER=$PWD/lib/omamobile-fp-chroot
@@ -469,6 +473,14 @@ STUB
 exec $(command -v cp) "\$@"
 STUB
   chmod +x "$p/bin/modprobe" "$p/bin/losetup" "$p/bin/mount" "$p/bin/umount" "$p/bin/cp"
+  # husky's layout: TDP is the partition trusty_persist (sda8, ro=1), and
+  # persist:/ss/0 is stock init's link to it
+  mkdir -p "$p/sys/sda8"
+  printf 'MAJOR=8\nMINOR=8\nDEVNAME=sda8\nDEVTYPE=partition\nPARTNAME=trusty_persist\n' > "$p/sys/sda8/uevent"
+  echo 1 > "$p/sys/sda8/ro"; echo 2048 > "$p/sys/sda8/size"
+  head -c 1048576 /dev/urandom > "$p/dev/sda8"; chmod 0444 "$p/dev/sda8"
+  rm -f "$p/persistfs/ss/0"
+  ln -s /dev/block/platform/13200000.ufs/by-name/trusty_persist "$p/persistfs/ss/0"
 }
 f2fs_clean() {
   [[ ! -e $t/p/run/omamobile-fp/persist-copy.img && ! -e $t/p/run/omamobile-fp/persist-copy.mnt && ! -e $t/p/attached ]] ||
@@ -479,13 +491,18 @@ f2fs_clean() {
 
 f2fs_phone
 before=$(sha256sum < "$t/p/dev/sda5")
+tp=$(sha256sum < "$t/p/dev/sda8")
 DEV=husky pf || { cat "$t/out"; fail "husky (f2fs persist): a first start passes"; }
-cmp -s "$S/persist-ss/0" "$t/p/persistfs/ss/0" || fail "f2fs: persist:/ss/0 copied"
+cmp -s "$S/tdp.img" "$t/p/dev/sda8" || fail "husky: tdp.img is the whole trusty_persist"
+[[ ! -e $S/persist-ss/0 && ! -L $S/persist-ss/0 ]] || fail "husky: no persist-ss/0 file made (link_store links it at start)"
+for f in tdp.img trusty_persist; do
+  [[ $(awk -v n="$f" '$2 == n {print $1}' "$S/provenance") == "${tp%% *}" ]] || fail "husky: provenance records $f"
+done
 cmp -s "$S/persist-ss/nsp" "$t/p/persistfs/ss/nsp" || fail "f2fs: persist:/ss/nsp copied"
 grep -v -e '^modprobe -a -q f2fs loop$' -e '^losetup -f --show ' -e '^losetup -j ' -e '^losetup -d /dev/loop9$' \
   -e '^mount -t f2fs -o nodev,nosuid,noexec /dev/loop9 ' -e '^umount ' "$t/p/f2fs.log" &&
   fail "f2fs: only a loop of the copy, mounted with recovery, nodev,nosuid,noexec"
-grep -c "$t/p/dev/sda5" "$t/p/f2fs.log" >/dev/null && fail "f2fs: persist itself is never attached or mounted"
+grep -c -e "$t/p/dev/sda5" -e "$t/p/dev/sda8" -e trusty_persist "$t/p/f2fs.log" >/dev/null && fail "f2fs: persist and trusty_persist are never attached or mounted"
 grep -c norecovery "$t/p/f2fs.log" >/dev/null && fail "f2fs: the copy is mounted with recovery"
 [[ $(grep -c '^losetup -f' "$t/p/f2fs.log") == 1 && $(grep -c '^mount ' "$t/p/f2fs.log") == 1 ]] ||
   fail "f2fs: a first start (provision + guard) copies and mounts persist once"
@@ -493,31 +510,90 @@ grep -c norecovery "$t/p/f2fs.log" >/dev/null && fail "f2fs: the copy is mounted
 [[ $(sha256sum < "$t/p/dev/sda5") == "$before" ]] || fail "f2fs: persist unchanged"
 [[ ! -e $t/p/run/omamobile-fp/persist-ss.read ]] || fail "f2fs: the read cache is removed after the guard"
 f2fs_clean "first start"
+ino=$(stat -c %i "$S/tdp.img")
 newboot; rm -f "$t/p/f2fs.log"
 DEV=husky pf || { cat "$t/out"; fail "f2fs: the next boot checks persist:/ss/0 and passes"; }
 [[ $(grep -c '^losetup -f' "$t/p/f2fs.log") == 1 ]] || fail "f2fs: the check copies once"
+[[ $(stat -c %i "$S/tdp.img") == "$ino" ]] && cmp -s "$S/tdp.img" "$t/p/dev/sda8" || fail "husky: the next boot doesn't copy trusty_persist again"
 f2fs_clean "check"
+[[ $(sha256sum < "$t/p/dev/sda8") == "$tp" ]] || fail "husky: trusty_persist unchanged"
 pass "husky f2fs persist: one copy per start, recovery on the copy only, persist never attached"
 
-f2fs_phone; : > "$t/p/persistfs/ss/0"
-DEV=husky pf || { cat "$t/out"; fail "f2fs: an empty /ss/0 passes"; }
-[[ -f $S/persist-ss/0 && ! -s $S/persist-ss/0 ]] || fail "f2fs: the TDP copy is the empty file"
+# husky's guard: Linux's writes to tdp.img pass with a note (as on the 9a);
+# a changed trusty_persist (stock ran) or a missing tdp.img is refused
+newboot; head -c 4096 /dev/urandom | dd of="$S/tdp.img" conv=notrunc status=none
+DEV=husky pf || { cat "$t/out"; fail "husky: Linux's writes to tdp.img pass"; }
+grep -c 'note: tdp.img differs' "$t/out" >/dev/null || fail "husky: a written tdp.img is noted"
+newboot; chmod 0644 "$t/p/dev/sda8"; printf 'x' | dd of="$t/p/dev/sda8" bs=1 seek=100 conv=notrunc status=none
+DEV=husky pf && fail "husky: a changed trusty_persist is refused"
+grep -c 'trusty_persist changed since the copy' "$t/out" >/dev/null || { cat "$t/out"; fail "husky: says trusty_persist changed"; }
+[[ ! -e $marker ]] || fail "husky: no marker after the refusal"
+f2fs_clean "changed trusty_persist"
+newboot; cp "$t/p/dev/sda8" "$t/p/sda8.changed"; rm -f "$S/tdp.img"
+DEV=husky pf && fail "husky: a missing tdp.img is refused"
+grep -c 'no TDP copy' "$t/out" >/dev/null || { cat "$t/out"; fail "husky: says tdp.img is missing"; }
+cmp -s "$t/p/dev/sda8" "$t/p/sda8.changed" || fail "husky: trusty_persist untouched by a refusal"
+[[ ! -e $S/tdp.img ]] || fail "husky: a missing tdp.img is never recreated"
+newboot; mkdir -p "$S/persist-ss"; head -c 64 /dev/urandom > "$S/persist-ss/0"; head -c 64 /dev/urandom > "$S/tdp.img.x"
+DEV=husky pf && fail "husky: tegu's persist-ss/0 fallback is not a TDP copy"
+pass "husky guard: tdp.img written by Linux passes (noted), a changed trusty_persist or no tdp.img is refused"
+
+f2fs_phone; echo 0 > "$t/p/sys/sda8/ro"
+DEV=husky pf && fail "husky: a writable trusty_persist is refused"
+grep -c 'trusty_persist (sda8) is not read-only' "$t/out" >/dev/null || { cat "$t/out"; fail "husky: says trusty_persist is writable"; }
+[[ ! -e $S/tdp.img && ! -e $S/provenance ]] || fail "husky: nothing copied from a writable trusty_persist"
+f2fs_phone; rm -f "$t/p/persistfs/ss/0"; ln -s /dev/block/by-name/persist "$t/p/persistfs/ss/0"
+DEV=husky pf && fail "husky: /ss/0 linking elsewhere is refused"
+grep -c 'not by-name/trusty_persist' "$t/out" >/dev/null || { cat "$t/out"; fail "husky: says the link target is wrong"; }
+[[ ! -e $S/tdp.img && ! -e $S/provenance ]] || fail "husky: nothing copied with a wrong link"
+f2fs_clean "wrong link"
+f2fs_phone; rm -f "$t/p/persistfs/ss/0"; head -c 4096 /dev/urandom > "$t/p/persistfs/ss/0"
+DEV=husky pf && fail "husky: a regular /ss/0 is refused"
+grep -c 'is not a symlink' "$t/out" >/dev/null || { cat "$t/out"; fail "husky: says /ss/0 is not a symlink"; }
+f2fs_clean "regular /ss/0"
 f2fs_phone; rm -f "$t/p/persistfs/ss/0"
 DEV=husky pf && fail "f2fs: no /ss/0 refused"
-[[ ! -e $S/provenance ]] || fail "f2fs: nothing recorded without /ss/0"
+[[ ! -e $S/provenance && ! -e $S/tdp.img ]] || fail "f2fs: nothing recorded without /ss/0"
 f2fs_clean "no /ss/0"
 f2fs_phone; rm -f "$t/p/persistfs/ss/0"; mkdir "$t/p/persistfs/ss/0"
-DEV=husky pf && fail "f2fs: a directory /ss/0 is not an empty TDP"
+DEV=husky pf && fail "f2fs: a directory /ss/0 is refused"
 f2fs_clean "directory /ss/0"
+# provisioned, then the link changes: refused at the next boot
+f2fs_phone; DEV=husky pf || { cat "$t/out"; fail "husky: provision"; }
+newboot; rm -f "$t/p/persistfs/ss/0"; ln -s /dev/block/elsewhere "$t/p/persistfs/ss/0"
+DEV=husky pf && fail "husky: a link changed after provision is refused at the guard"
+f2fs_clean "link changed"
+# an empty record: tdp.img adopted only if it equals trusty_persist
+f2fs_phone; DEV=husky pf || fail "husky: provision"
+newboot; : > "$S/provenance"
+DEV=husky pf || { cat "$t/out"; fail "husky: an empty record with a matching tdp.img is adopted"; }
+grep -c 'existing tdp.img matches' "$t/out" >/dev/null || fail "husky: says it adopted tdp.img"
+newboot; : > "$S/provenance"; head -c 16 /dev/urandom | dd of="$S/tdp.img" conv=notrunc status=none
+DEV=husky pf && fail "husky: an empty record with a different tdp.img is refused"
+newboot; rm -f "$S/tdp.img"
+DEV=husky pf && fail "husky: an empty record and no tdp.img is refused"
+[[ ! -e $S/tdp.img ]] || fail "husky: never recreated behind an empty record"
+pass "husky: wrong, regular, missing or changed /ss/0 link, writable trusty_persist, empty record: refused"
+
+# storageproxyd's args: husky stock's (no -f/-m) even with both images; the 9a maps
+mkdir -p "$t/args"; : > "$t/args/td.img"; : > "$t/args/tdp.img"
+pa() { OMAMOBILE_FP_TEST=1 OMAMOBILE_FP_DEVICE=$1 OMAMOBILE_FP_STATE=$t/args "$RUNNER" proxy-args | tr '\n' ' '; }
+[[ $(pa husky) == "-d /dev/trusty-ipc-dev0 -r /dev/sg-rpmb -p /data/vendor/ss -t ufs " ]] || fail "husky: stock's storageproxyd args ($(pa husky))"
+[[ $(pa tegu) == "-d /dev/trusty-ipc-dev0 -r /dev/sg-rpmb -p /data/vendor/ss -t ufs -f 0:/dev/block/ss-td -m /dev/block/ss-td -f persist/0:/dev/block/ss-tdp " ]] ||
+  fail "tegu: mapped stores unchanged ($(pa tegu))"
+[[ $(pa cheetah) == "-d /dev/trusty-ipc-dev0 -r /dev/sg-rpmb -p /data/vendor/ss -t ufs " ]] || fail "cheetah: no maps"
+OMAMOBILE_FP_DEVICE=husky OMAMOBILE_FP_STATE=$t/args "$RUNNER" proxy-args >/dev/null 2>&1 && fail "proxy-args needs OMAMOBILE_FP_TEST=1"
+pass "storageproxyd args: husky stock's, tegu's maps and cheetah's unchanged"
+
 f2fs_phone; rm -f "$t/p/persistfs/ss/nsp"
 DEV=husky pf || { cat "$t/out"; fail "f2fs: no /ss/nsp (mounted fine) passes"; }
 [[ ! -e $S/persist-ss/nsp ]] && grep -c 'persist has no /ss/nsp' "$t/out" >/dev/null || fail "f2fs: an absent nsp is recorded as absent"
-pass "f2fs: an empty /ss/0 is an empty copy; a missing or non-regular one is refused; an absent nsp is absent"
+pass "f2fs: an absent nsp is absent"
 
 f2fs_phone; touch "$t/p/nsp-read-fails"
 DEV=husky pf && fail "f2fs: a failed nsp read is refused"
 grep -c "can't read persist:/ss/nsp" "$t/out" >/dev/null || { cat "$t/out"; fail "f2fs: says the nsp read failed"; }
-[[ ! -e $S/provenance && ! -e $S/persist-ss/0 ]] || fail "f2fs: a failed nsp read is never recorded as no nsp"
+[[ ! -e $S/provenance ]] || fail "f2fs: a failed nsp read is never recorded as no nsp"
 f2fs_clean "failed nsp read"
 pass "f2fs: a failed /ss/nsp read dies, nothing recorded"
 
@@ -527,10 +603,10 @@ DEV=husky pf && fail "f2fs: a symlinked /ss is refused"
 grep -c 'goes through a symlink' "$t/out" >/dev/null || { cat "$t/out"; fail "f2fs: says /ss is a symlink"; }
 [[ ! -e $S/provenance ]] || fail "f2fs: nothing recorded through a symlink"
 f2fs_clean "symlinked /ss"
-f2fs_phone; mv "$t/p/persistfs/ss/0" "$t/p/persistfs/real0"; ln -s ../real0 "$t/p/persistfs/ss/0"
-DEV=husky pf && fail "f2fs: a symlinked /ss/0 inside the copy is refused"
-f2fs_clean "symlinked /ss/0"
-pass "f2fs: a symlink anywhere in /ss/0 or /ss/nsp is refused"
+f2fs_phone; mv "$t/p/persistfs/ss/nsp" "$t/p/persistfs/realnsp"; ln -s ../realnsp "$t/p/persistfs/ss/nsp"
+DEV=husky pf && fail "f2fs: a symlinked /ss/nsp inside the copy is refused"
+f2fs_clean "symlinked /ss/nsp"
+pass "f2fs: a symlinked /ss or /ss/nsp is refused"
 
 f2fs_phone; touch "$t/p/umount-fails"
 DEV=husky pf && fail "f2fs: a failed umount is refused"

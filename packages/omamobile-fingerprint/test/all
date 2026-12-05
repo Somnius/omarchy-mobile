@@ -38,10 +38,12 @@ grep -c 'sdc-s6e3hc4 >' lib/omamobile-fp-chroot >/dev/null && fail "a fixed pane
 grep -c 'PANEL_NAME=google-tg4c MAP_STORES=1' lib/omamobile-fp-chroot >/dev/null || fail "the 9a maps its stores"
 grep -c 'PANEL_NAME=sdc-s6e3hc4 MAP_STORES=0' lib/omamobile-fp-chroot >/dev/null || fail "the 7 Pro never maps its stores"
 grep -c 'ln -sfn' lib/omamobile-fp-chroot >/dev/null && fail "no forced link over a store"
-grep -c '\[\[ -f \$STATE/td.img \]\] && maps+=(-f 0:/dev/block/ss-td -m /dev/block/ss-td)' lib/omamobile-fp-chroot >/dev/null ||
+grep -c '\[\[ ! -f \$STATE/td.img \]\] || printf .%s.n. -f 0:/dev/block/ss-td -m /dev/block/ss-td' lib/omamobile-fp-chroot >/dev/null ||
   fail "TD maps only with its image"
-grep -c '\[\[ -f \$STATE/tdp.img \]\] && maps+=(-f persist/0:/dev/block/ss-tdp)' lib/omamobile-fp-chroot >/dev/null ||
+grep -c '\[\[ ! -f \$STATE/tdp.img \]\] || printf .%s.n. -f persist/0:/dev/block/ss-tdp' lib/omamobile-fp-chroot >/dev/null ||
   fail "TDP maps only with its image"
+grep -c 'PANEL_NAME=google-hk3.20800a MAP_STORES=1 TDP_PART=1' lib/omamobile-fp-chroot >/dev/null ||
+  fail "husky maps TDP only, with stock's storageproxyd args"
 # Each phone's panel state and circle order: the 7 Pro keeps a bare "on" and
 # the circle after pointer down; the 9a's HAL parses the rate after the "@".
 grep -c 'PANEL=1440x3120 PANEL_HZ=60 PANEL_STATE=on LHBM_FIRST=0$' lib/omamobile-fp-chroot >/dev/null ||
@@ -66,12 +68,12 @@ DEVICE=panther bash -uc "$cases"'
   [[ $TA == g7.app && $PANEL == 1080x2400 && $PANEL_NAME == sdc-s6e3fc3-p10 && $TOUCH_NAME == "FocalTech FT3658" && $MAP_STORES == 0 ]]' ||
   fail "panther's TA, panel and touchscreen"
 # The Pixel 8 Pro: found by its board, g7.app with the Rust KeyMint, its
-# own panel and touchscreen, no mapped stores.
+# own panel and touchscreen, TDP mapped only (TDP_PART: stock storageproxyd args).
 grep -c '\*google,zuma-husky\*) echo husky' lib/omamobile-fp-chroot >/dev/null || fail "husky not detected"
 grep -c '^ro.hardware=husky$' lib/props-husky.conf >/dev/null || fail "props-husky.conf"
 DEVICE=husky bash -uc "$cases"'
   [[ $TA == g7.app && $KEYMINT == *keymint-service.rust.trusty && $PANEL == 1344x2992 &&
-     $PANEL_NAME == google-hk3.20800a && $TOUCH_NAME == "SALIXP Touchscreen" && $MAP_STORES == 0 &&
+     $PANEL_NAME == google-hk3.20800a && $TOUCH_NAME == "SALIXP Touchscreen" && $MAP_STORES == 1 && $TDP_PART == 1 &&
      $PANEL_HZ == 120 && $PANEL_STATE == "On: 1344x2992@120" && $LHBM_FIRST == 1 ]]' ||
   fail "husky's TA, KeyMint, panel, rate, state line, circle order and touchscreen"
 grep -c '^ro.hardware=' lib/props.conf >/dev/null && fail "props.conf keeps a phone's ro.hardware"
