@@ -418,4 +418,94 @@ rm -f "$marker"; printf '#!/bin/bash\nexit 1\n' > "$t/p/stub/pgrep"
 [[ ! -e $marker ]] || fail "post_upgrade sets no marker when no proxy runs"
 pass "post_upgrade: an older runner's running proxy blocks a second one, and its marker passes no token"
 
+# husky: persist is f2fs. Read from a dd copy in $RUN on a read-only loop
+# device mounted ro,norecovery; persist itself is never mounted or written.
+f2fs_phone() {
+  phone
+  local p=$t/p
+  rm -f "$p/bin/debugfs"
+  { head -c 1024 /dev/zero; printf '\x10\x20\xf5\xf2'; head -c $((2097152 - 1028)) /dev/zero; } > "$p/dev/sda5"
+  echo 4096 > "$p/sys/sda5/size"
+  chmod 0444 "$p/dev/sda5"
+  cat > "$p/bin/losetup" <<STUB
+#!/bin/bash
+echo "losetup \$*" >> "$p/f2fs.log"
+case "\$1" in
+  -r) [[ \$2 == -f && \$3 == --show && \$4 == "$p/run/omamobile-fp/persist-copy.img" ]] || exit 1; echo /dev/loop9 ;;
+  -d) exit 0 ;;
+  *) exit 1 ;;
+esac
+STUB
+  cat > "$p/bin/mount" <<STUB
+#!/bin/bash
+echo "mount \$*" >> "$p/f2fs.log"
+[[ -e "$p/mount-fails" ]] && exit 32
+[[ "\$*" == "-t f2fs -o ro,norecovery,nodev,nosuid,noexec /dev/loop9 "* ]] || exit 1
+cp -a "$p/persistfs/." "\$6/"
+STUB
+  cat > "$p/bin/umount" <<STUB
+#!/bin/bash
+echo "umount \$*" >> "$p/f2fs.log"
+find "\$1" -mindepth 1 -delete
+STUB
+  chmod +x "$p/bin/losetup" "$p/bin/mount" "$p/bin/umount"
+}
+f2fs_clean() {
+  [[ ! -e $t/p/run/omamobile-fp/persist-copy.img && ! -e $t/p/run/omamobile-fp/persist-copy.mnt ]] ||
+    fail "the persist copy and its mount point are gone ($1)"
+}
+
+f2fs_phone
+before=$(sha256sum < "$t/p/dev/sda5")
+DEV=husky pf || { cat "$t/out"; fail "husky (f2fs persist): a first start passes"; }
+cmp -s "$S/persist-ss/0" "$t/p/persistfs/ss/0" || fail "f2fs: persist:/ss/0 copied"
+cmp -s "$S/persist-ss/nsp" "$t/p/persistfs/ss/nsp" || fail "f2fs: persist:/ss/nsp copied"
+grep -v -e '^losetup -r -f --show ' -e '^losetup -d /dev/loop9$' \
+  -e '^mount -t f2fs -o ro,norecovery,nodev,nosuid,noexec /dev/loop9 ' -e '^umount ' "$t/p/f2fs.log" &&
+  fail "f2fs: only a read-only loop of the copy, mounted ro,norecovery"
+grep -c "$t/p/dev/sda5" "$t/p/f2fs.log" >/dev/null && fail "f2fs: persist itself is never attached or mounted"
+[[ $(grep -c '^losetup -d' "$t/p/f2fs.log") == $(grep -c '^losetup -r' "$t/p/f2fs.log") ]] || fail "f2fs: every loop detached"
+[[ $(sha256sum < "$t/p/dev/sda5") == "$before" ]] || fail "f2fs: persist unchanged"
+f2fs_clean "first start"
+newboot
+DEV=husky pf || { cat "$t/out"; fail "f2fs: the next boot checks persist:/ss/0 and passes"; }
+f2fs_clean "check"
+pass "husky f2fs persist: read from a deleted ro copy, persist never mounted"
+
+f2fs_phone; : > "$t/p/persistfs/ss/0"
+DEV=husky pf || { cat "$t/out"; fail "f2fs: an empty /ss/0 passes"; }
+[[ -f $S/persist-ss/0 && ! -s $S/persist-ss/0 ]] || fail "f2fs: the TDP copy is the empty file"
+f2fs_phone; rm -f "$t/p/persistfs/ss/0"
+DEV=husky pf && fail "f2fs: no /ss/0 refused"
+[[ ! -e $S/provenance ]] || fail "f2fs: nothing recorded without /ss/0"
+f2fs_clean "no /ss/0"
+f2fs_phone; rm -f "$t/p/persistfs/ss/0"; mkdir "$t/p/persistfs/ss/0"
+DEV=husky pf && fail "f2fs: a directory /ss/0 is not an empty TDP"
+pass "f2fs: an empty /ss/0 is an empty copy; a missing or non-regular one is refused"
+
+f2fs_phone; touch "$t/p/mount-fails"
+DEV=husky pf && fail "f2fs: a failed mount is refused"
+grep -c '^losetup -d /dev/loop9$' "$t/p/f2fs.log" >/dev/null || fail "f2fs: the loop is detached after a failed mount"
+f2fs_clean "failed mount"; [[ ! -e $S/provenance ]] || fail "f2fs: nothing recorded after a failed mount"
+f2fs_phone; echo 99999999999 > "$t/p/sys/sda5/size"
+DEV=husky pf && fail "f2fs: no room for the copy is refused"
+grep -c 'not enough room' "$t/out" >/dev/null || { cat "$t/out"; fail "f2fs: says there is no room"; }
+[[ ! -e $t/p/f2fs.log ]] || fail "f2fs: nothing attached without room"
+f2fs_phone; echo 8192 > "$t/p/sys/sda5/size"
+DEV=husky pf && fail "f2fs: a short copy is refused"
+[[ ! -e $t/p/f2fs.log ]] || fail "f2fs: a short copy is never attached"
+f2fs_clean "short copy"
+pass "f2fs: a failed mount, no room or a short copy: refused, cleaned up"
+
+if command -v mkfs.f2fs >/dev/null; then
+  head -c 67108864 /dev/zero > "$t/real.img"; mkfs.f2fs -q "$t/real.img" >/dev/null
+  [[ $(sed -n '/^persist_fs() {/,/^}/p' "$RUNNER" | DEVDIR=$t bash -c "$(cat)"'; persist_fs real.img') == f2fs ]] ||
+    fail "a real mkfs.f2fs image is detected as f2fs"
+  pass "a real mkfs.f2fs image is detected as f2fs"
+fi
+# ext4 stays debugfs: no loop, no mount
+phone; pf || { cat "$t/out"; fail "ext4 still passes"; }
+[[ ! -e $t/p/f2fs.log && -s $t/p/debugfs.log ]] || fail "ext4 is read with debugfs only"
+pass "ext4 persist: debugfs only, as before"
+
 echo "omamobile-fingerprint preflight: ok"

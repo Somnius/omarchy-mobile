@@ -357,9 +357,52 @@ ro_part() {
   printf '%s\n' "$d"
 }
 
+# persist's file system, from its superblock magic: "f2fs" (0xF2F52010 at
+# byte 1024), else "ext4" (what debugfs reads, as before). Read-only.
+persist_fs() { # $1 the partition's device
+  local m
+  m=$(od -An -tx1 -j1024 -N4 "$DEVDIR/$1" 2>/dev/null | tr -d ' \n')
+  if [[ $m == 1020f5f2 ]]; then echo f2fs; else echo ext4; fi
+}
+
+# f2fs (husky): debugfs can't read it, and persist is stock's, so it is
+# never mounted. Copy the partition with dd (a read-only open) into $RUN,
+# attach the copy to a read-only loop device, mount that ro,norecovery (no
+# roll-forward recovery, no checkpoint written; even if f2fs wanted to
+# write, the loop device and the copy are read-only and not persist), copy
+# the file out, then unmount, detach and delete the copy, whatever happened.
+# $4 tdp: an empty regular /ss/0 counts (as persist_dump_tdp).
+persist_dump_f2fs() { # $1 path in persist, $2 output, $3 the partition's device, $4 file|tdp
+  local img=$RUN/persist-copy.img mnt=$RUN/persist-copy.mnt loop="" rc=1 need avail
+  rm -f "$2"
+  install -d -m 0700 "$RUN"
+  need=$(( $(cat "$SYSBLOCK/$3/size" 2>/dev/null || echo 0) * 512 ))
+  ((need > 0)) || { say "can't read the size of persist ($3)"; return 1; }
+  avail=$(df -P -B1 "$RUN" 2>/dev/null | awk 'NR == 2 {print $4}')
+  [[ $avail =~ ^[0-9]+$ ]] && ((avail > need + 16777216)) ||
+    { say "not enough room in $RUN for a copy of persist ($need bytes, ${avail:-?} free)"; return 1; }
+  rm -rf "$img" "$mnt"
+  (umask 077; dd if="$DEVDIR/$3" of="$img" bs=1M iflag=fullblock status=none) &&
+    [[ $(stat -c %s "$img") == "$need" ]] &&
+    install -d -m 0700 "$mnt" &&
+    loop=$(losetup -r -f --show "$img") && [[ -n $loop ]] &&
+    mount -t f2fs -o ro,norecovery,nodev,nosuid,noexec "$loop" "$mnt" && {
+      if [[ -f $mnt$1 && ! -L $mnt$1 ]]; then
+        cp -- "$mnt$1" "$2" && { [[ -s $2 || $4 == tdp ]] && rc=0; }
+      fi
+      umount "$mnt" || rc=1
+    }
+  [[ -z $loop ]] || losetup -d "$loop" 2>/dev/null || true
+  rmdir "$mnt" 2>/dev/null || true
+  rm -f "$img"
+  ((rc == 0)) || rm -f "$2"
+  return "$rc"
+}
+
 # Read one file out of persist's ext4 with debugfs: no mount, no journal
 # replay, nothing written to the partition. Fails on an empty result.
 persist_dump() { # $1 path in persist, $2 output, $3 the partition's device
+  [[ $(persist_fs "$3") != f2fs ]] || { persist_dump_f2fs "$1" "$2" "$3" file; return; }
   rm -f "$2"
   debugfs -R "dump -p $1 $2" "$DEVDIR/$3" >/dev/null 2>&1 || true
   [[ -s $2 ]]
@@ -371,6 +414,7 @@ persist_dump() { # $1 path in persist, $2 output, $3 the partition's device
 # TDP too, so serving the same empty file is what stock does.
 persist_dump_tdp() { # $1 output, $2 the partition's device
   local st
+  [[ $(persist_fs "$2") != f2fs ]] || { persist_dump_f2fs /ss/0 "$1" "$2" tdp; return; }
   persist_dump /ss/0 "$1" "$2" && return 0
   st=$(debugfs -R "stat /ss/0" "$DEVDIR/$2" 2>/dev/null) || return 1
   grep -c 'Type: regular' <<<"$st" >/dev/null || return 1
@@ -408,7 +452,11 @@ provision() {
     refuse "$PROVENANCE is empty and there is no TDP copy ($STATE/persist-ss/0): not recreating it. Don't recreate it by hand: ask (FINGERPRINT-PLAN F19)"
   p=$(ro_part persist)
   m=$(ro_part mfg_data)
-  command -v debugfs >/dev/null || die "no debugfs (e2fsprogs): can't read persist without mounting it"
+  if [[ $(persist_fs "$p") == f2fs ]]; then
+    command -v losetup >/dev/null || die "no losetup (util-linux): can't read persist's f2fs from a copy"
+  else
+    command -v debugfs >/dev/null || die "no debugfs (e2fsprogs): can't read persist without mounting it"
+  fi
   command -v cmp >/dev/null || die "cmp (diffutils) missing: can't check the read-only copies. Not starting: install diffutils"
   install -d -m 0700 "$STATE" "$STATE/persist-ss"
   tmp=$STATE/.provision
@@ -426,7 +474,11 @@ provision() {
       say "persist has no /ss/nsp: Trusty starts an empty one (it has no rollback check)"
     mv "$tmp/0" "$STATE/persist-ss/0"
     [[ ! -f $tmp/nsp ]] || mv "$tmp/nsp" "$STATE/persist-ss/nsp"
-    say "copied persist:/ss read-only (debugfs; persist is never mounted)"
+    if [[ $(persist_fs "$p") == f2fs ]]; then
+      say "copied persist:/ss read-only (from a ro copy of its f2fs; persist is never mounted)"
+    else
+      say "copied persist:/ss read-only (debugfs; persist is never mounted)"
+    fi
   fi
   dd if="$DEVDIR/$m" of="$tmp/mfg_data.img" bs=1M status=none || die "can't read mfg_data"
   [[ -s $tmp/mfg_data.img ]] || die "mfg_data read empty"
