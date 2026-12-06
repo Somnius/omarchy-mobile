@@ -268,7 +268,7 @@ pass "the device, state and path overrides need OMAMOBILE_FP_TEST=1"
 # The inner start needs this boot's preflight token
 phone; pf || fail "setup"
 for tok in "" wrong none 0123456789abcdef0123456789abcdef; do
-  if PATH=$t/p/bin:$PATH OMAMOBILE_FP_TEST=1 OMAMOBILE_FP_RUN=$t/p/run/omamobile-fp OMAMOBILE_FP_STATE=$S \
+  if PATH=$t/p/bin:$PATH OMAMOBILE_FP_TEST=1 OMAMOBILE_FP_DEVICE=cheetah OMAMOBILE_FP_RUN=$t/p/run/omamobile-fp OMAMOBILE_FP_STATE=$S \
      OMAMOBILE_FP_IN_NS=1 OMAMOBILE_FP_TOKEN=$tok "$RUNNER" start storage > "$t/out" 2>&1; then
     fail "the inner start with token '$tok' is refused"
   fi
@@ -355,7 +355,7 @@ grep -c '^20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]T' "$S/rpmb-consent" >/dev/null || f
 [[ $(stat -c %a "$S/rpmb-consent") == 600 ]] || fail "the consent file is private"
 pf || { cat "$t/out"; fail "with consent, preflight passes"; }
 [[ -e $marker ]] || fail "with consent, the marker is set"
-# the upgrade: carried over only from before 0.1.23 and only with evidence
+# the upgrade: carried over only from before 0.1.24 and only with evidence
 # that storageproxyd ran
 # (the runner stubbed: its paths say auto_start=$AUTO, 0 by default)
 up() { sed -e "s|/usr/lib/omamobile-fp/omamobile-fp-chroot|$t/p/stub/fp-chroot|g" \
@@ -363,7 +363,7 @@ up() { sed -e "s|/usr/lib/omamobile-fp/omamobile-fp-chroot|$t/p/stub/fp-chroot|g
   mkdir -p "$t/p/stub"; printf '#!/bin/bash\nexit 1\n' > "$t/p/stub/pgrep"; printf '#!/bin/bash\nexit 0\n' > "$t/p/stub/systemctl"
   printf '#!/bin/bash\n[[ $1 == paths ]] && echo "auto_start=%s"\n' "${AUTO:-0}" > "$t/p/stub/fp-chroot"
   chmod +x "$t/p/stub/pgrep" "$t/p/stub/systemctl" "$t/p/stub/fp-chroot"
-  ( PATH=$t/p/stub:$PATH; source "$t/scriptlet"; post_upgrade 0.1.23-1 "${1:-0.1.21-1}" ) > "$t/up"; }
+  ( PATH=$t/p/stub:$PATH; source "$t/scriptlet"; post_upgrade 0.1.24-1 "${1:-0.1.21-1}" ) > "$t/up"; }
 phone; rm -f "$S/rpmb-consent"; up
 [[ ! -e $S/rpmb-consent ]] || fail "post_upgrade: no consent without evidence"
 grep -c 'waits for RPMB consent' "$t/up" >/dev/null || fail "post_upgrade: a board off the list is told it waits for consent"
@@ -374,9 +374,9 @@ echo "abc persist-ss/0" > "$S/provenance"; up
 [[ ! -e $S/rpmb-consent ]] || fail "post_upgrade: a provenance alone is no evidence (written before the proxy)"
 mkdir -p "$S/data/vendor/ss"; : > "$S/data/vendor/ss/0"; up
 [[ ! -e $S/rpmb-consent ]] || fail "post_upgrade: an empty store file is no evidence"
-echo x > "$S/data/vendor/ss/0"; up 0.1.23-1
-[[ ! -e $S/rpmb-consent ]] || fail "post_upgrade from 0.1.23: never re-grants a removed consent"
-up 0.1.24-1
+echo x > "$S/data/vendor/ss/0"; up 0.1.24-1
+[[ ! -e $S/rpmb-consent ]] || fail "post_upgrade from 0.1.24: never re-grants a removed consent"
+up 0.1.25-1
 [[ ! -e $S/rpmb-consent ]] || fail "post_upgrade from a newer version: never re-grants"
 ln -s /nonexistent "$S/rpmb-consent"; up
 [[ -L $S/rpmb-consent ]] || fail "post_upgrade leaves a symlinked consent path alone"
@@ -412,7 +412,7 @@ sed "s|/run/omamobile-fp|$t/p/run/omamobile-fp|g" omamobile-fingerprint.install 
 [[ -e $marker ]] || fail "post_upgrade marks a proxy started by an older runner"
 pf && fail "after that marker, a start in the upgrade boot is refused"
 for tok in "" none "$(sed -n 's/.* token //p' "$marker")"; do
-  if PATH=$t/p/bin:$PATH OMAMOBILE_FP_TEST=1 OMAMOBILE_FP_RUN=$t/p/run/omamobile-fp OMAMOBILE_FP_STATE=$S \
+  if PATH=$t/p/bin:$PATH OMAMOBILE_FP_TEST=1 OMAMOBILE_FP_DEVICE=cheetah OMAMOBILE_FP_RUN=$t/p/run/omamobile-fp OMAMOBILE_FP_STATE=$S \
      OMAMOBILE_FP_IN_NS=1 OMAMOBILE_FP_TOKEN=$tok "$RUNNER" start storage > "$t/out" 2>&1; then
     fail "the inner start passes post_upgrade's marker with token '$tok'"
   fi

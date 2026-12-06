@@ -42,7 +42,7 @@
 #     BOARD below: the 7 Pro and the 9a) start on their own; every other board, and any board the
 #     runner doesn't know, starts nothing until root has said yes once with
 #     `/usr/lib/omamobile-fp/omamobile-fp-ctl consent --i-understand-rpmb-is-permanent`, which
-#     writes $STATE/rpmb-consent (an upgrade from before 0.1.23 where
+#     writes $STATE/rpmb-consent (an upgrade from before 0.1.24 where
 #     storageproxyd already ran writes it too: omamobile-fingerprint.install)
 #     (off-reason no-consent; start then exits 0 before loading anything,
 #     so the unit isn't failed at every boot, and preflight checks again);
@@ -97,6 +97,7 @@ fp_device() {
     *google,zuma-husky*) echo husky ;;
     *google,zumapro-stallion*) echo stallion ;;
     *google,gs201-panther*) echo panther ;;
+    *samsung,r8q*) echo r8q ;;
     *) echo unknown ;;
   esac
 }
@@ -117,6 +118,11 @@ esac
 # A board the runner doesn't know keeps the old fallback to the 7 Pro's
 # settings (AUTO_START stays 0 for it).
 [[ $DEVICE == unknown ]] && DEVICE=cheetah
+# r8q (Samsung Galaxy S20 FE) uses its own QSEE-based runner; everything
+# else is the Pixel stack below.
+if [[ $DEVICE == r8q ]]; then
+  exec "$(dirname -- "${BASH_SOURCE[0]}")/omamobile-fp-chroot-r8q" "$@"
+fi
 # Our touchscreen driver's input device name (synaptics_tcm); panther's
 # case replaces it.
 TOUCH_NAME="Synaptics TouchComm Touchscreen"
