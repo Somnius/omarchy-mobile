@@ -242,14 +242,14 @@ def main(argv):
                 state["finished"] = True
                 emit({"event": "deleted"})
                 finish(0)
-            device.DeleteEnrolledFingers2(reply_handler=deleted, error_handler=failed, timeout=60)
+            device.DeleteEnrolledFingers2(reply_handler=deleted, error_handler=failed, timeout=300)
             return
         if mode == "delete":
             def deleted_one():
                 state["finished"] = True
                 emit({"event": "deleted", "finger": target})
                 finish(0)
-            device.DeleteEnrolledFinger(target, reply_handler=deleted_one, error_handler=failed, timeout=60)
+            device.DeleteEnrolledFinger(target, reply_handler=deleted_one, error_handler=failed, timeout=300)
             return
         try:
             listing = fingers_event()
