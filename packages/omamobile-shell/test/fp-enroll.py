@@ -29,6 +29,13 @@ def fingers():
     assert enroll.next_finger(["right-index-finger"]) == "left-index-finger"
     assert enroll.next_finger(["right-index-finger", "left-index-finger"]) == "right-thumb"
     assert enroll.next_finger(list(enroll.FINGERS)) is None
+    # at most MAX_FINGERS (5): a sixth is refused, whatever the names
+    assert enroll.MAX_FINGERS == 5
+    assert enroll.next_finger(list(enroll.FINGERS[:4])) == "right-middle-finger"
+    assert enroll.next_finger(list(enroll.FINGERS[:5])) is None
+    assert enroll.next_finger(list(enroll.FINGERS[5:])) is None
+    # a removed finger's name is free again
+    assert enroll.next_finger(["right-index-finger", "right-thumb"]) == "left-index-finger"
     assert len(set(enroll.FINGERS)) == 10
 
 
@@ -57,6 +64,19 @@ def commands():
 
 def usage():
     assert enroll.main(["bogus"]) == 2
+    # delete takes exactly one known finger name; anything else is refused before D-Bus (dbus is
+    # poisoned here, so reaching it would raise, not return 2)
+    saved_dbus = sys.modules.get("dbus", "absent")
+    sys.modules["dbus"] = None
+    try:
+        for argv in (["delete"], ["delete", "thumb"], ["delete", "right-thumb", "x"],
+                     ["delete", "../right-thumb"], ["list", "right-thumb"], ["delete-all", "right-thumb"], ["list", "a", "b"]):
+            assert enroll.main(argv) == 2, argv
+    finally:
+        if saved_dbus == "absent":
+            del sys.modules["dbus"]
+        else:
+            sys.modules["dbus"] = saved_dbus
 
 
 check("the next free finger, index fingers first", fingers)

@@ -7,17 +7,19 @@ time; the lock screen and sudo reach it through fprintd too). fprintd asks
 polkit before it lets a user enroll.
 
     omamobile-fp-enroll list          one "fingers" event, then exit
-    omamobile-fp-enroll enroll        enroll the next free finger
+    omamobile-fp-enroll enroll        enroll the next free finger (at most MAX_FINGERS)
+    omamobile-fp-enroll delete FINGER delete one of this user's fingerprints
     omamobile-fp-enroll delete-all    delete this user's fingerprints
 
 JSON lines:
 
-  stdout  {"event": "fingers", "fingers": [...], "stages": N, "device": name}
+  stdout  {"event": "fingers", "fingers": [...], "stages": N, "device": name,
+           "max": MAX_FINGERS}
           {"event": "claimed"}      (device claimed; enroll/delete still ask polkit)
           {"event": "started", "finger": "right-index-finger"}
           {"event": "status", "result": "enroll-stage-passed", "done": false}
           {"event": "done", "ok": true|false, "result": "enroll-completed"}
-          {"event": "deleted"}
+          {"event": "deleted"}      ({"event": "deleted", "finger": f} for delete)
           {"event": "error", "kind": "busy|denied|no-device|no-space|failed",
            "message": "..."}
   stdin   {"cmd": "cancel"}       (closing stdin cancels too)
@@ -46,6 +48,11 @@ FINGERS = (
     "left-ring-finger", "right-little-finger", "left-little-finger",
 )
 
+# How many fingers a user may enroll here: Android's own per-user limit. The
+# HAL's real template limit isn't known from here; when it is lower, its
+# NO_SPACE comes back as enroll-data-full.
+MAX_FINGERS = 5
+
 # fprintd's EnrollStatus results that end the enrollment.
 FINAL = {
     "enroll-completed": True,
@@ -60,8 +67,11 @@ FINAL = {
 # ---------------------------------------------------------------- pure helpers
 
 def next_finger(enrolled):
-    """The first finger in FINGERS that is not enrolled yet, or None."""
+    """The first finger in FINGERS that is not enrolled yet, or None once
+    MAX_FINGERS are enrolled."""
     taken = set(enrolled or ())
+    if len(taken) >= MAX_FINGERS:
+        return None
     for finger in FINGERS:
         if finger not in taken:
             return finger
@@ -107,7 +117,12 @@ def emit(event):
 
 def main(argv):
     mode = argv[0] if argv else "enroll"
-    if mode not in ("list", "enroll", "delete-all"):
+    if mode not in ("list", "enroll", "delete", "delete-all") or len(argv) > 2:
+        sys.stderr.write(__doc__)
+        return 2
+    # checked before anything reaches fprintd, so a bad name never asks polkit
+    target = argv[1] if len(argv) == 2 else None
+    if (mode == "delete") != (target is not None) or (target is not None and target not in FINGERS):
         sys.stderr.write(__doc__)
         return 2
 
@@ -155,7 +170,8 @@ def main(argv):
             name = str(props.Get(DEVICE_IFACE, "name"))
         except dbus.DBusException:
             stages, name = 0, ""
-        return {"event": "fingers", "fingers": enrolled(), "stages": stages, "device": name}
+        return {"event": "fingers", "fingers": enrolled(), "stages": stages, "device": name,
+                "max": MAX_FINGERS}
 
     if mode == "list":
         try:
@@ -227,6 +243,13 @@ def main(argv):
                 emit({"event": "deleted"})
                 finish(0)
             device.DeleteEnrolledFingers2(reply_handler=deleted, error_handler=failed, timeout=60)
+            return
+        if mode == "delete":
+            def deleted_one():
+                state["finished"] = True
+                emit({"event": "deleted", "finger": target})
+                finish(0)
+            device.DeleteEnrolledFinger(target, reply_handler=deleted_one, error_handler=failed, timeout=60)
             return
         try:
             listing = fingers_event()
