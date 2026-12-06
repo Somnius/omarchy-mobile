@@ -5,7 +5,7 @@ Status (2026-11-02): **on by default, from omamobile-fingerprint 0.1.14**
 (section 6, F19). The package enables `omamobile-fp`; it is inert until
 `tools/phone-provision` has pushed Google's files and starts at the reboot
 after. On the 7 Pro and the 9a that is automatic; on every other board
-(from 0.1.23, the runner's per-board list) it waits for root's RPMB consent:
+(from 0.1.24, the runner's per-board list) it waits for root's RPMB consent:
 `/usr/lib/omamobile-fp/omamobile-fp-ctl consent --i-understand-rpmb-is-permanent`
 writes `/var/lib/omamobile-fp/rpmb-consent` and the runner refuses without
 it; an upgrade from an older version carries it over only where
@@ -180,7 +180,7 @@ surprises are in F6c (what the HAL waits on) and F7 (LHBM timing).
   guards: the read-only copies, the TDP refusal and one proxy per boot.
   Starting the stack by hand on a phone where it isn't running yet (a stage
   start, a runbook) is still the human's call.
-- **RPMB consent (0.1.23).** Except on the 7 Pro and the 9a (the runner's
+- **RPMB consent (0.1.24).** Except on the 7 Pro and the 9a (the runner's
   `AUTO_START=1` boards), no storageproxyd without
   `/var/lib/omamobile-fp/rpmb-consent`, written only by root with
   `omamobile-fp-ctl consent --i-understand-rpmb-is-permanent`. Its writes are
