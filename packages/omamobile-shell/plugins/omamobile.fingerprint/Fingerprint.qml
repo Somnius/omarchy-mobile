@@ -549,7 +549,13 @@ Item {
       authPending = false
       if (ev.ok) {
         page = "done"
+        // count the new finger now, so "Add another" stops at the cap before the list comes back
+        if (addedFinger !== "" && enrolledFingers.indexOf(addedFinger) < 0)
+          enrolledFingers = enrolledFingers.concat([addedFinger])
         refreshFingers()
+      } else if (removingFinger !== "" || deleting) {
+        // a remove that was canceled: stay on the list
+        if (!userCanceled) removeNotice = "Couldn't remove that fingerprint. Try again"
       } else if (userCanceled) {
         screenOpen = false
         page = "intro"
@@ -569,9 +575,10 @@ Item {
       else fail(SensorModel.failureText("", ev.kind, sensor, baseSeq))
     } else if (ev.event === "deleted") {
       authPending = false
-      // one finger: read the list again rather than guess it; all: none left
-      // (one finger: deleteOneProc's exit reads the list again)
-      if (!ev.finger) enrolledFingers = []
+      // fprintd confirmed it: drop that finger now (deleteOneProc's exit
+      // reads the list again), so its Remove can't be tapped twice; all: none left
+      if (ev.finger) enrolledFingers = enrolledFingers.filter(function (f) { return f !== ev.finger })
+      else enrolledFingers = []
     }
   }
 
@@ -895,7 +902,8 @@ Item {
           FpButton {
             width: parent.half
             visible: root.page === "intro" || root.page === "done" || root.page === "error"
-            enabled: root.page !== "intro" || (root.sensorAvailable && !root.fingersFull && !root.helperBusy)
+            enabled: root.page === "done" || (root.page === "error" && !root.fingersFull)
+              || (root.sensorAvailable && !root.fingersFull && !root.helperBusy)
             primary: true
             label: root.page === "intro" ? (root.enrolledFingers.length > 0 ? "Add" : "Start")
               : root.page === "done" ? "Done" : "Try again"

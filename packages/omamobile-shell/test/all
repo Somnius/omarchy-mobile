@@ -510,6 +510,11 @@ grep -c 'deleteOneProc.command = \["omamobile-fp-enroll", "delete", finger\]' pl
   || fail "the fingerprint screen removes one finger through omamobile-fp-enroll delete"
 grep -c 'root.sensorAvailable && !root.fingersFull' plugins/omamobile.fingerprint/Fingerprint.qml >/dev/null \
   || fail "the fingerprint screen stops adding at the most fingers"
+# a remove waits for polkit as long as an enroll does, and a canceled remove stays on the list
+grep -c 'DeleteEnrolledFinger(target, reply_handler=deleted_one, error_handler=failed, timeout=300)' bin/omamobile-fp-enroll >/dev/null \
+  || fail "omamobile-fp-enroll delete waits 300 s for polkit"
+grep -c '} else if (removingFinger !== "" || deleting) {' plugins/omamobile.fingerprint/Fingerprint.qml >/dev/null \
+  || fail "a canceled remove keeps the fingerprint list"
 pass "fingerprint target wiring"
 
 # The on-screen keyboard watcher (squeekboard's sm.puri.OSK0 Visible).
