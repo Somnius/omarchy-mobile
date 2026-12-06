@@ -265,9 +265,11 @@ grep -c /system/bin/linker64 $bridge >/dev/null ||
   fail "the bridge is not a bionic executable"
 # omamobile-omarchy's strong-auth-check refuses a state file without
 # last_lockout_uptime (fails closed): an older bridge would hold
-# fingerprint back for good. (Pixel bridge only; r8q checkouts lack it.)
-[[ ! -f prebuilt/omamobile-fp-bridge ]] || grep -a -c 'last_lockout_uptime' prebuilt/omamobile-fp-bridge >/dev/null ||
-  fail "prebuilt/omamobile-fp-bridge doesn't publish last_lockout_uptime: rebuild it (fingerprint/Makefile)"
+# fingerprint back for good. Both bridges publish it (the S20 FE's since
+# its r8q bridge got the same lockout bookkeeping), so check whichever one
+# this checkout carries.
+grep -a -c 'last_lockout_uptime' "$bridge" >/dev/null ||
+  fail "$bridge doesn't publish last_lockout_uptime: rebuild it (fingerprint/Makefile or Makefile.r8q)"
 # The prebuilt is built by hand, so it can be older than its source: a
 # bridge from before --panel rejects it and exits, and fingerprint stops on
 # every phone. It must know every option the runner passes it.
