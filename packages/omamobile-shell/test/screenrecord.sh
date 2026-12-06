@@ -77,6 +77,8 @@ chmod +x "$t/bin"/*
 
 arg() { grep -qxF -- "$1" "$t/wf-args"; }
 wait_stopped() { local i; for i in $(seq 1 100); do [[ ! -e $t/run/omamobile-screenrecord/supervisor ]] && return 0; sleep 0.1; done; return 1; }
+# The supervisor removes its file before it notifies, so wait for the line itself.
+wait_note() { local i; for i in $(seq 1 100); do grep -q -- "$1" "$t/notes" 2>/dev/null && return 0; sleep 0.1; done; return 1; }
 reset() { "$rec" stop >/dev/null 2>&1 || true; wait_stopped || true; rm -f "$t"/{wf-args,pactl,mods,notes,inhibit,dpms-off,pick,pick-wait} "$t/videos"/*; }
 
 # --- full screen, no sound
@@ -94,7 +96,7 @@ wait_stopped || fail "supervisor ended after stop"
 [[ $("$rec" status) == off ]] || fail "status off after stop"
 ls "$t/videos"/*.mp4 >/dev/null 2>&1 || fail "file kept after stop"
 [[ -e $t/run/omamobile-screenrecord/started ]] && fail "started file removed"
-grep -q "saved" "$t/notes" || fail "saved notification"
+wait_note "saved" || fail "saved notification"
 pass "full screen, no sound: start, status, stop, file and notification"
 reset
 
@@ -218,7 +220,7 @@ temps 59000 40000
 temps 61000 40000
 wait_stopped || fail "stops at 60 C"
 ls "$t/videos"/*.mp4 >/dev/null 2>&1 || fail "file kept on the heat stop"
-grep -q "reached 61 C" "$t/notes" || fail "heat stop notification"
+wait_note "reached 61 C" || fail "heat stop notification"
 grep -q "stopped: heat:61" "$t/run/omamobile-screenrecord/log" || fail "heat stop reason in the log"
 [[ $("$rec" heat) == "61 59" ]] || fail "heat ignores the battery zone, prints the limit"
 unset OMAMOBILE_RECORD_HEAT_START OMAMOBILE_RECORD_HEAT_STOP
@@ -235,7 +237,7 @@ reset
 "$rec" start --audio none
 touch "$t/dpms-off"
 wait_stopped || fail "stops when the screen goes off"
-grep -q "screen went off" "$t/notes" || fail "screen-off notification"
+wait_note "screen went off" || fail "screen-off notification"
 pass "screen off: stops, file kept"
 reset
 
