@@ -19,11 +19,11 @@ s5p_mfc`) when you're done. Describing them
 (`iommus`) is what would turn it on by default. On husky that is more than a
 device-tree change: its System MMU is a v9 block, and the kernel's
 exynos-iommu driver only knows layouts up to v7, so it needs a driver
-variant first.
+variant first, and pd_mfc and the CMU_MFC clocks need describing too.
 
 ## What was tested
 
-husky (MFC v16.6), one phone, 2026-11-23, with #289's commits and a test
+husky (MFC v16.6), one phone, 2026-11-23 unless a line says otherwise, with #289's commits and a test
 overlay carrying the same 256 MiB pool #297 adds (the file
 itself hasn't booted yet; [husky notes](../device/husky/NOTES.md)):
 
@@ -67,7 +67,7 @@ use `panther` wherever `husky` appears, `s5p-mfc-v15.fw`, and no `-s`.
 1. Stage the firmware from your own factory image (Omamobile can't ship it):
 
    ```
-   tools/extract-vendor-firmware -d husky -s <SKU> -o out/vendor-firmware <factory-image.zip>
+   tools/extract-vendor-firmware -d husky [-s <SKU>] -o out/vendor-firmware <factory-image.zip>
    tar -C out/vendor-firmware -cf - usr/lib/firmware/updates/s5p-mfc-v16.fw | tools/phone-ssh 'tar -C / -xf -'
    ```
 
@@ -77,19 +77,23 @@ use `panther` wherever `husky` appears, `s5p-mfc-v15.fw`, and no `-s`.
 
 2. Add `DTB_OVERLAYS="mfc"` to `device/husky/device.conf` on the build host
    (if a `DTB_OVERLAYS` line is already there, add `mfc` to it). Keep it a
-   local change. Then build and write:
+   local change. On husky, blacklist `s5p_mfc` on the phone first, since
+   it has never loaded by itself at boot (in a shell on the phone):
+
+   ```
+   echo 'blacklist s5p_mfc' | sudo tee /etc/modprobe.d/s5p-mfc-test.conf
+   ```
+
+   Then build and write (`push` restarts the phone):
 
    ```
    DEVICE=husky bin/omamobile kernel
-grep S5P_MFC "$KERNEL_OUT/.config"   # wants CONFIG_VIDEO_SAMSUNG_S5P_MFC=m
+   grep S5P_MFC ~/omamobile-kernel/out/.config   # wants =m; your $KERNEL_OUT if set
    DEVICE=husky bin/omamobile modules
    DEVICE=husky bin/omamobile initramfs
    DEVICE=husky bin/omamobile images      # prints "DTB overlays: mfc"
    DEVICE=husky bin/omamobile push
    ```
-
-   On husky, before the first boot with it, blacklist `s5p_mfc` (a file in
-   `/etc/modprobe.d/`): it has never loaded by itself at boot.
 
 3. After the restart, load it by hand with `sudo dmesg -w` running in a
    second shell:
@@ -106,7 +110,7 @@ or a manual `omamobile-boot-update write`, the new images come without the
 overlay. Repeat step 2 with that kernel on the host.
 
 **Turning it off:** remove `mfc` (or the line) from `device.conf`, run
-`images` and `push` again.
+`DEVICE=husky bin/omamobile images` and `push` again.
 
 ## Using it
 
@@ -119,7 +123,8 @@ ffmpeg -i in.mp4 -c:v h264_v4l2m2m -b:v 4M out.mp4    # encode
 ```
 
 `mpv --hwdec=v4l2m2m-copy` and GStreamer's `v4l2h264dec` go through the same
-interface; both were tried on the 128 MiB pool ([#289](https://github.com/derekross/linux-omamobile/pull/289)), not yet with 256 MiB.
+interface; both were tried on the 128 MiB pool (the mpv runs on screen
+were let run to 75 C) ([#289](https://github.com/derekross/linux-omamobile/pull/289)), not yet with 256 MiB.
 
 Keep an eye on the heat: the four-at-once run was stopped at 60 C, and power
 draw isn't measured.
