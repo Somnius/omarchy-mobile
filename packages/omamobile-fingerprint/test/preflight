@@ -357,7 +357,7 @@ pf || { cat "$t/out"; fail "with consent, preflight passes"; }
 up() { sed -e "s|/usr/lib/omamobile-fp/omamobile-fp-chroot|$t/p/stub/fp-chroot|g" \
     -e "s|/run/omamobile-fp|$t/p/run/omamobile-fp|g" -e "s|/var/lib/omamobile-fp|$S|g" omamobile-fingerprint.install > "$t/scriptlet"
   mkdir -p "$t/p/stub"; printf '#!/bin/bash\nexit 1\n' > "$t/p/stub/pgrep"; printf '#!/bin/bash\nexit 0\n' > "$t/p/stub/systemctl"
-  printf '#!/bin/bash\n[[ $1 == paths ]] && echo "auto_start=%s"\n' "${AUTO:-0}" > "$t/p/stub/fp-chroot"
+  printf '#!/bin/bash\n[[ $1 == paths ]] && printf "device=%%s\\nauto_start=%%s\\n" %s %s\n' "${DEV:-husky}" "${AUTO:-0}" > "$t/p/stub/fp-chroot"
   chmod +x "$t/p/stub/pgrep" "$t/p/stub/systemctl" "$t/p/stub/fp-chroot"
   ( PATH=$t/p/stub:$PATH; source "$t/scriptlet"; post_upgrade 0.1.23-1 "${1:-0.1.21-1}" ) > "$t/up"; }
 phone; rm -f "$S/rpmb-consent"; up
@@ -366,6 +366,9 @@ grep -c 'waits for RPMB consent' "$t/up" >/dev/null || fail "post_upgrade: a boa
 AUTO=1 up
 grep -c 'waits for RPMB consent' "$t/up" >/dev/null && fail "post_upgrade: the 7 Pro and the 9a aren't told to consent"
 [[ ! -e $S/rpmb-consent ]] || fail "post_upgrade on the automatic list writes no consent"
+DEV=r8q up
+grep -c 'waits for RPMB consent' "$t/up" >/dev/null && fail "post_upgrade: the S20 FE (own opt-in) gets no rpmb-consent hint"
+[[ ! -e $S/rpmb-consent ]] || fail "post_upgrade on the S20 FE writes no consent"
 echo "abc persist-ss/0" > "$S/provenance"; up
 [[ ! -e $S/rpmb-consent ]] || fail "post_upgrade: a provenance alone is no evidence (written before the proxy)"
 mkdir -p "$S/data/vendor/ss"; : > "$S/data/vendor/ss/0"; up
