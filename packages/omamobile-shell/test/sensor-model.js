@@ -98,6 +98,8 @@ test("failures prefer the HAL's reason from this enrollment", () => {
   assert.strictEqual(M.failureText("enroll-failed", "", err, 5), "Time's up. Try again")
   assert.strictEqual(M.failureText("enroll-failed", "", err, 9), M.errorText(0))   // an older error
   assert.strictEqual(M.failureText("enroll-duplicate", "", null, 0), "This fingerprint is already added")
+  assert.ok(M.failureText("", "no-space", null, 0).indexOf("Remove one") >= 0)
+  assert.ok(M.failureText("enroll-data-full", "", null, 0).indexOf("delete all") >= 0)
   assert.ok(/busy/.test(M.failureText("", "busy", null, 0)))
   assert.ok(/permission/.test(M.failureText("", "denied", null, 0)))
   assert.strictEqual(M.errorText(5), "Fingerprint setup was canceled")

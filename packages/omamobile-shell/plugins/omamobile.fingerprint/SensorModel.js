@@ -139,10 +139,10 @@ function failureText(result, kind, state, baseSeq) {
   case "busy": return "The fingerprint sensor is busy. Try again in a moment"
   case "denied": return "Fingerprint setup needs your permission"
   case "no-device": return "No fingerprint sensor found. Is omamobile-fp running?"
-  case "no-space": return "Every finger is already added"
+  case "no-space": return "You've added the most fingerprints. Remove one to add another"
   }
   switch (String(result || "")) {
-  case "enroll-data-full": return "There's no room for more fingerprints"
+  case "enroll-data-full": return "There's no room for more fingerprints. Remove one, or delete all to clear the sensor"
   case "enroll-duplicate": return "This fingerprint is already added"
   case "enroll-disconnected": return "The fingerprint sensor stopped responding"
   case "canceled": return errorText(5)
