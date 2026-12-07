@@ -8,7 +8,10 @@
 # against the chip's firmware. A marker file is written and synced before
 # anything touches the hardware, and removed once the interface exists. If the
 # phone hangs during bring-up, the next boot finds the marker and skips Wi-Fi;
-# run "omamobile-wifi-start --retry" to try again.
+# run "omamobile-wifi-start --retry" to try again. A stop of the service
+# (SIGTERM, e.g. omamobile-sleep's restart after a wake that came in the
+# middle of the bring-up, #1012) is not a hang: the script was still running,
+# so it clears the marker on the way out and the next start goes ahead.
 #   omamobile-wifi-start [--retry]
 set -uo pipefail
 
@@ -27,11 +30,14 @@ if [[ -e $marker ]]; then
   exit 0
 fi
 
+finish() { rm -f "$marker"; sync -f "$state" 2>/dev/null || sync; }
+# Set before the marker exists, so no stop can leave it behind. Bash runs this
+# only after the running command (modprobe, sleep) returns, so a modprobe
+# stuck in the kernel still leaves the marker behind.
+trap 'log "stopped before the bring-up finished (not a hang)"; finish; exit 143' TERM INT
 mkdir -p "$state"
 date -Is > "$marker"
 sync -f "$marker" 2>/dev/null || sync
-
-finish() { rm -f "$marker"; sync -f "$state" 2>/dev/null || sync; }
 
 # 1. Only with the controller enabled and the DMA pool present (both from DT).
 if [[ ! -e $controller ]]; then
