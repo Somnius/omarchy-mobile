@@ -8,6 +8,10 @@ The root side of the shared Wi-Fi hotspot, for phones whose Wi-Fi can't start an
 
 It is opt-in per device. omamobile-shell doesn't depend on it, so no phone gets this root surface unless its device package asks for it: the device package depends on this one, ships `/usr/share/omamobile/hotspot.conf` (without it the unit doesn't start) and the link `/etc/omamobile/hotspot-backend` -> `/usr/lib/omamobile-hotspot/hotspot-backend`. On other phones the shell's Hotspot page stays on plain NetworkManager.
 
+The backend is picked by the device package's `/usr/share/omamobile/hotspot/backend` (one word): `nm`, or no file, is NetworkManager's `Hotspot` profile (the husky); `hostapd` runs the plug-in `/usr/lib/omamobile-hotspot/backends/hostapd`, which isn't in this package yet (it's for the 7 Pro, #1208). An unknown word, an unreadable file, or `hostapd` without its plug-in is refused with the reason in `/run/omamobile-hotspot/last-stop` (the page shows it), never a quiet fallback. A plug-in is an executable called as `NAME up IFACE` (SSID and passphrase on stdin, one per line; WPA2-PSK, RSN and CCMP only, `ap_isolate=1`, its own DHCP/DNS and masquerading; exit 0 once clients can join), `NAME alive IFACE` (0 while it runs) and `NAME down IFACE` (stop, fine when nothing runs); the full contract is in the header of `lib/hotspot-ap`. The opt-in, the WPA2 checks, the interface, UFW, forwarding, the isolation below, the client list and the temperature stop stay in `hotspot-ap` and are the same for both backends.
+
+WPA2 only: `security=` in `hotspot.conf` may be empty or `wpa2`; `wpa1`, `open` or anything else stops the start. On `nm` the profile is written as `key-mgmt wpa-psk`, `proto rsn`, CCMP, and read back before it goes up; a profile without a password of at least 8 characters is never started.
+
 Client isolation is always on, in its own nftables table (`inet omamobile_hotspot_iso`, so a drop there is final whatever UFW or NetworkManager accept):
 
 - a client gets to the phone only for DHCP and for DNS on the hotspot's own address; ssh or the phone's address on another network are dropped;

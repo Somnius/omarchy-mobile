@@ -15,6 +15,9 @@ case "$a" in
   "-g 802-11-wireless.mode connection show uuid '$U'") echo ap ;;
   "-g 802-11-wireless-security.key-mgmt connection show uuid '$U'") [[ -e $ST/open ]] || echo wpa-psk ;;
   "-s -g 802-11-wireless-security.psk connection show uuid '$U'") [[ -e $ST/nopsk ]] || echo longenough ;;
+  "-g 802-11-wireless-security.proto connection show uuid '$U'") if [[ -e $ST/wpa1 ]]; then echo wpa; else echo rsn; fi ;;
+  "-g 802-11-wireless-security.pairwise connection show uuid '$U'") echo ccmp ;;
+  "-s -g 802-11-wireless.ssid connection show uuid '$U'") echo "Phone hotspot" ;;
   "-g GENERAL.CON-UUID device show wlp1s0") echo '$W' ;;
   "connection modify uuid '$U' "*) ;;
   "connection up uuid '$U' ifname ap0") [[ -e $ST/failup ]] || { cat "$ST/upstart" 2>/dev/null || echo 0; } > "$ST/up" ;;
@@ -61,6 +64,7 @@ export ST=$st
 ap() { PATH="$tmp/bin:/usr/bin" OMAMOBILE_HOTSPOT_RUN="$tmp/run" OMAMOBILE_HOTSPOT_TEMP="$tmp/temp" OMAMOBILE_HOTSPOT_LEASES="$tmp/leases" \
   OMAMOBILE_HOTSPOT_SYSNET="$tmp/sys/net" OMAMOBILE_HOTSPOT_CONF="$tmp/hotspot.conf" \
   OMAMOBILE_HOTSPOT_DEVCONF="$tmp/devconf" OMAMOBILE_HOTSPOT_SYSCTL="$tmp/sysctl" OMAMOBILE_HOTSPOT_NFT="${NFTBIN-$tmp/bin/nft}" \
+  OMAMOBILE_HOTSPOT_BACKEND_FILE="$tmp/backend" OMAMOBILE_HOTSPOT_BACKENDS="$tmp/backends" \
   OMAMOBILE_HOTSPOT_HOT_MC=${HOTMC-60000} OMAMOBILE_HOTSPOT_POLL=0.1 bash "$tmp/hotspot-ap" "$@"; }
 eq() { [[ $1 == "$2" ]] || { echo "FAIL: got $1, want $2" >&2; exit 1; }; }
 
@@ -207,7 +211,7 @@ ap run >/dev/null 2>&1 && { echo "FAIL: started with an empty password" >&2; exi
 eq "$(cat "$tmp/run/last-stop")" "failed: the Hotspot settings have no password"
 rm -f "$st/nopsk"; ap down >/dev/null 2>&1 || true
 # the bind asks for PMF required (pmf 3): the only setting clients can join on this firmware (#523)
-grep -c "connection modify uuid $U .*802-11-wireless.band bg 802-11-wireless-security.pmf 3 802-11-wireless-security.proto rsn 802-11-wireless-security.pairwise ccmp 802-11-wireless-security.group ccmp" "$st/log" >/dev/null || { echo "FAIL: the profile is not bound with pmf 3 and RSN/CCMP" >&2; exit 1; }
+grep -c "connection modify uuid $U .*802-11-wireless.band bg 802-11-wireless-security.key-mgmt wpa-psk 802-11-wireless-security.pmf 3 802-11-wireless-security.proto rsn 802-11-wireless-security.pairwise ccmp 802-11-wireless-security.group ccmp" "$st/log" >/dev/null || { echo "FAIL: the profile is not bound with pmf 3 and RSN/CCMP" >&2; exit 1; }
 # no stop temperature set (the default): a hot phone still starts, and the watch never ends it for heat
 ap down >/dev/null 2>&1 || true
 rm -f "$tmp/hotspot.conf" "$tmp/run/last-stop"; echo 61000 > "$tmp/temp"; : > "$st/log"
@@ -294,5 +298,54 @@ NFTBIN="$tmp/no-nft" ap run >/dev/null 2>&1 && { echo "FAIL: started without nft
 eq "$(cat "$tmp/run/last-stop")" "failed: client isolation could not be applied"
 (( $(grep -c "connection up uuid $U" "$st/log" || true) == 0 )) || { echo "FAIL: profile up without nft" >&2; exit 1; }
 ap down >/dev/null
+
+# ---- backend choice (/usr/share/omamobile/hotspot/backend) and WPA2 only
+rm -f "$st/up" "$st/upstart" "$st"/nft.*; touch "$st/route"; ap down >/dev/null 2>&1 || true
+# "nm" written out is the same as no file
+echo nm > "$tmp/backend"; echo 0 > "$st/upstart"; : > "$st/log"; ap run >/dev/null
+eq "$(cat "$tmp/run/backend")" nm
+grep -q "connection up uuid $U ifname ap0" "$st/log" || { echo "FAIL: backend nm did not use NetworkManager" >&2; exit 1; }
+grep -q "connection modify uuid $U .*802-11-wireless-security.key-mgmt wpa-psk " "$st/log" || { echo "FAIL: bind does not force wpa-psk" >&2; exit 1; }
+ap down >/dev/null
+# refused before anything is made: hostapd without its plug-in, an unknown word, security=wpa1/open
+refused() { : > "$st/log"; rm -f "$tmp/run/last-stop"
+  ap run >/dev/null 2>&1 && { echo "FAIL: started with $1" >&2; exit 1; }
+  eq "$(cat "$tmp/run/last-stop")" "failed: $2"
+  grep -q 'interface add\|connection up uuid\|connection modify\|nft-applied' "$st/log" && { echo "FAIL: did something with $1" >&2; exit 1; }
+  ap down >/dev/null 2>&1 || true; }
+echo hostapd > "$tmp/backend"; refused "hostapd not installed" "the hostapd backend is not installed"
+echo 'wpa_supplicant' > "$tmp/backend"; refused "an unknown backend" "unknown hotspot backend: wpa_supplicant"
+echo 'b@d;x' > "$tmp/backend"; refused "a garbled backend" "unknown hotspot backend: ?"
+rm -f "$tmp/backend"
+for v in wpa1 open WPA1 wep; do echo "security=$v" > "$tmp/hotspot.conf"; refused "security=$v" "only WPA2 is allowed (security=$(tr A-Z a-z <<< "$v"))"; done
+echo security=wpa2 > "$tmp/hotspot.conf"; echo 0 > "$st/upstart"; ap run >/dev/null || { echo "FAIL: security=wpa2 refused" >&2; exit 1; }
+ap down >/dev/null; rm -f "$tmp/hotspot.conf"
+# a profile that still reads WPA1 after the bind: no access point
+touch "$st/wpa1"; : > "$st/log"
+ap run >/dev/null 2>&1 && { echo "FAIL: started a WPA1 profile" >&2; exit 1; }
+eq "$(cat "$tmp/run/last-stop")" "failed: the Hotspot settings are not WPA2"
+(( $(grep -c "connection up uuid $U" "$st/log" || true) == 0 )) || { echo "FAIL: WPA1 profile brought up" >&2; exit 1; }
+rm -f "$st/wpa1"; ap down >/dev/null
+# a hostapd plug-in (a stub here, the real one is H0R1Z0N's): up gets IFACE and SSID/passphrase on stdin, after the
+# isolation; alive is polled; down runs at the stop; NetworkManager's AP is never touched
+mkdir -p "$tmp/backends"; printf '#!/bin/bash\necho "plug $*" >> "$ST/log"\ncase $1 in up) cat > "$ST/plug-in"; touch "$ST/plug-up" ;; alive) [[ -e $ST/plug-up ]] && n=$(cat "$ST/plug-n" 2>/dev/null || echo 0) && echo $((n+1)) > "$ST/plug-n" && (( n < 2 )) ;; down) rm -f "$ST/plug-up" ;; esac\n' > "$tmp/backends/hostapd"
+chmod +x "$tmp/backends/hostapd"; echo hostapd > "$tmp/backend"; rm -f "$st/plug-n"; : > "$st/log"
+ap run >/dev/null
+eq "$(cat "$tmp/run/backend")" hostapd
+eq "$(cat "$st/plug-in")" "$(printf 'Phone hotspot\nlongenough')"
+a=$(grep -n 'nft-applied omamobile_hotspot_iso' "$st/log" | sed -n 1p | cut -d: -f1); b=$(grep -n '^plug up ap0' "$st/log" | sed -n 1p | cut -d: -f1)
+[[ -n $a && -n $b ]] && (( a < b )) || { echo "FAIL: hostapd up before the isolation" >&2; exit 1; }
+grep -q '^plug alive ap0' "$st/log" || { echo "FAIL: hostapd alive not polled" >&2; exit 1; }
+grep -q "connection up uuid $U\|connection modify uuid $U" "$st/log" && { echo "FAIL: hostapd backend used NetworkManager's AP" >&2; exit 1; }
+eq "$(cat "$tmp/run/last-stop")" ended
+: > "$st/log"; ap down >/dev/null
+grep -q '^plug down ap0' "$st/log" || { echo "FAIL: hostapd down not called" >&2; exit 1; }
+[[ -e $st/ap0 || -e $I ]] && { echo "FAIL: ap0 or isolation left after a hostapd stop" >&2; exit 1; }
+# a plug-in whose up fails: no hotspot, cleaned up
+printf '#!/bin/bash\necho "plug $*" >> "$ST/log"; [[ $1 == down ]]\n' > "$tmp/backends/hostapd"
+ap run >/dev/null 2>&1 && { echo "FAIL: a failed hostapd up started" >&2; exit 1; }
+eq "$(cat "$tmp/run/last-stop")" "failed: the access point did not start"
+ap down >/dev/null; [[ -e $st/ap0 ]] && { echo "FAIL: ap0 left after a failed hostapd up" >&2; exit 1; }
+rm -rf "$tmp/backend" "$tmp/backends"
 
 echo "hotspot-ap: ok"
