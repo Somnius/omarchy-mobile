@@ -142,9 +142,11 @@ Item {
     // A new array resets the list to its top, so put it back where it was,
     // cut to the new list's length. Not while a finger or flick is moving
     // it (a forced sync only waits for a drag, so pull-to-scan keeps its
-    // overscroll): the 2 s poll tries again, with savedRows left as shown.
+    // overscroll while the finger is down): the 2 s poll tries again, with
+    // savedRows left as shown. checkAction still runs so a finished action
+    // is not held up by scrolling.
     if (!WifiModel.sameRows(next, entries)) {
-      if (force ? list.dragging : list.moving) return
+      if (force ? list.dragging : list.moving) { checkAction(); return }
       var offset = list.contentY - list.originY
       entries = next
       list.forceLayout()
