@@ -261,6 +261,9 @@ pass "USB is the last gateway"
 # inside a command (a modprobe that has not returned) keeps it until it ends.
 w=$tmp/wifi; mkdir -p "$w/bin" "$w/state" "$w/ctl" "$w/pool"
 printf '#!/bin/sh\n: > "%s/in-modprobe"; sleep 3\n' "$w" > "$w/bin/modprobe"; chmod +x "$w/bin/modprobe"
+# This boot's kernel log comes from a fake journalctl (and dmesg, its fallback).
+: > "$w/klog"
+printf '#!/bin/sh\ncat "%s/klog"\n' "$w" > "$w/bin/journalctl"; cp "$w/bin/journalctl" "$w/bin/dmesg"; chmod +x "$w/bin/journalctl" "$w/bin/dmesg"
 sed -e "s|^state=.*|state=$w/state|" -e "s|^controller=.*|controller=$w/ctl|" -e "s|^pool=.*|pool=$w/pool|" \
   -e "s|/sys/class/net/\\*|$w/net/*|" bin/omamobile-wifi-start > "$w/start"
 PATH=$w/bin:$PATH bash "$w/start" > "$w/log" 2>&1 & pid=$!
@@ -272,7 +275,16 @@ rc=0; wait "$pid" || rc=$?
 ((rc == 143)) || fail "a stopped bring-up exits 143 (got $rc)"
 [[ ! -e $w/state/wifi-bringup-started ]] || fail "a stopped bring-up clears its marker"
 grep -q 'not a hang' "$w/log" || fail "a stopped bring-up says so"
+# A stop after this boot logged a failed firmware download keeps the marker.
+echo 'brcmfmac: brcmf_pcie_setup: Dongle setup failed' > "$w/klog"; rm -f "$w/in-modprobe"
+PATH=$w/bin:$PATH bash "$w/start" > "$w/log3" 2>&1 & pid=$!
+for _ in $(seq 100); do [[ -e $w/in-modprobe ]] && break; sleep 0.05; done
+kill -TERM "$pid"; rc=0; wait "$pid" || rc=$?
+((rc == 143)) || fail "a stop after a failed download exits 143 (got $rc)"
+[[ -e $w/state/wifi-bringup-started ]] || fail "a stop after 'Dongle setup failed' keeps the marker"
+grep -q 'failed firmware download' "$w/log3" || fail "a stop after a failed download says so"
+rm -f "$w/state/wifi-bringup-started" "$w/in-modprobe"; : > "$w/klog"
 date -Is > "$w/state/wifi-bringup-started"
 PATH=$w/bin:$PATH bash "$w/start" > "$w/log2" 2>&1 || fail "a marker left by a hang still skips Wi-Fi cleanly"
 grep -q 'never finished' "$w/log2" || fail "a marker left by a hang still skips Wi-Fi"
-pass "Wi-Fi: a bring-up stopped by the sleep hook clears its marker once the running command returns; a hang's marker still blocks"
+pass "Wi-Fi: a bring-up stopped by the sleep hook clears its marker once the running command returns, unless this boot logged a failed firmware download; a hang's marker still blocks"
