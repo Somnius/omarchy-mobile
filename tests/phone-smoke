@@ -223,7 +223,7 @@ echo 0 > "$fr/sys/block/sda/ro"; rows
 has 'not ok|1|storage guard|writable UFS nodes: disks sda; partitions none' || fail "a writable whole disk fails"
 pass "RAM-only descriptor and whole-disk guard"
 
-# The console row (#1187): on gs201, a console on ttySAC0 (the Bluetooth UART,
+# The console row (#1187): on the 7 Pro and 7, a console on ttySAC0 (the Bluetooth UART,
 # the bootloader's apc debug UART left on) is named; other boards get no row.
 crow() { out=$(tools/phone-smoke --compatible-from "$1" --slot-from "$fr"); }
 fakeroot _b $B5
@@ -240,7 +240,12 @@ has 'ok|0|console|not on ttySAC0' && ! has 'not ok|0|console' || fail "gs201 wit
 pass "gs201 with console=null: the console row is ok"
 echo 'console=ttySAC0,115200n8' > "$fr/proc/cmdline"; crow "$t/compat-stallion"
 ! has '|console|' || fail "other boards get no console row"
-pass "other boards get no console row"
+printf 'google,gs201-lynx\0google,gs201\0' > "$t/compat-lynx"; crow "$t/compat-lynx"
+! has '|console|' || fail "other boards get no console row"
+pass "other boards, other gs201 ones too, get no console row"
+rm "$fr/proc/cmdline"; crow "$t/compat-cheetah"
+has 'skip|0|console|' || fail "an unreadable command line is a skip"
+pass "an unreadable command line is a skip"
 
 # From the laptop: PHONE_SSH stands in for the phone. It answers the
 # compatible question and records what the smoke run was started with.
