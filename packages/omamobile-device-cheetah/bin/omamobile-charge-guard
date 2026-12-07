@@ -28,7 +28,7 @@ status() {
   echo "battery voltage:  $(( $(read_or "$bat/voltage_now" 0) / 1000 )) mV"
   echo "battery current:  $(( $(read_or "$bat/current_now" 0) / 1000 )) mA"
   echo "charger status:   $(read_or "$chg/status") ($(read_or "$chg/charge_type"), health $(read_or "$chg/health"))"
-  # float voltage: uV once the driver fix is in (linux-omarchy-mobile#257),
+  # float voltage: uV once the driver fix is in (linux-omamobile PR #375, issue #257),
   # mV on older kernels; the currents are in uA
   local fv
   fv=$(read_or "$chg/constant_charge_voltage_max")
