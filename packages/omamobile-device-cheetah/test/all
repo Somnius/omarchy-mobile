@@ -510,3 +510,24 @@ assert m.has_key('1c000000000000 0', 116) and m.has_key('1c000000000000 0', 114)
 assert not m.has_key('1c000000000000 0', 113) and not m.has_key('0', 116) and not m.has_key('', 116)
 PY
 pass "off-mode charging: the panel off, a short press ignored, Power held restarts, unplugged powers off, nothing outside a charger boot or with the phone up"
+
+# A stop in the middle of the bring-up (#1012: omamobile-sleep restarts the
+# service after a wake) is not a hang, so the marker goes; a run that is still
+# inside a command (a modprobe that has not returned) keeps it until it ends.
+w=$tmp/wifi; mkdir -p "$w/bin" "$w/state" "$w/ctl" "$w/pool"
+printf '#!/bin/sh\n: > "%s/in-modprobe"; sleep 1\n' "$w" > "$w/bin/modprobe"; chmod +x "$w/bin/modprobe"
+sed -e "s|^state=.*|state=$w/state|" -e "s|^controller=.*|controller=$w/ctl|" -e "s|^pool=.*|pool=$w/pool|" \
+  -e "s|/sys/class/net/\\*|$w/net/*|" bin/omamobile-wifi-start > "$w/start"
+PATH=$w/bin:$PATH bash "$w/start" > "$w/log" 2>&1 & pid=$!
+for _ in $(seq 100); do [[ -e $w/in-modprobe ]] && break; sleep 0.05; done
+[[ -e $w/in-modprobe ]] || fail "the bring-up reaches modprobe"
+kill -TERM "$pid"; sleep 0.3
+[[ -e $w/state/wifi-bringup-started ]] || fail "a stop during a running modprobe keeps the marker until it returns"
+rc=0; wait "$pid" || rc=$?
+((rc == 143)) || fail "a stopped bring-up exits 143 (got $rc)"
+[[ ! -e $w/state/wifi-bringup-started ]] || fail "a stopped bring-up clears its marker"
+grep -q 'not a hang' "$w/log" || fail "a stopped bring-up says so"
+date -Is > "$w/state/wifi-bringup-started"
+PATH=$w/bin:$PATH bash "$w/start" > "$w/log2" 2>&1 || fail "a marker left by a hang still skips Wi-Fi cleanly"
+grep -q 'never finished' "$w/log2" || fail "a marker left by a hang still skips Wi-Fi"
+pass "Wi-Fi: a bring-up stopped by the sleep hook clears its marker once the running command returns; a hang's marker still blocks"
