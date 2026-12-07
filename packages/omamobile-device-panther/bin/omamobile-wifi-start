@@ -36,6 +36,7 @@ finish() { rm -f "$marker"; sync -f "$state" 2>/dev/null || sync; }
 # Set before the marker exists, so no stop can leave it behind. Bash runs this
 # only after the running command (modprobe, sleep) returns, so a command that
 # never returns still leaves the marker behind.
+# A reboot clears the marker too: systemd sends the same SIGTERM at shutdown.
 stopped() { log "stopped before the bring-up finished (not a hang)"; finish; exit "$1"; }
 trap 'stopped 143' TERM
 trap 'stopped 130' INT
