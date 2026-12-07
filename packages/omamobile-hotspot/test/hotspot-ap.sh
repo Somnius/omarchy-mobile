@@ -14,10 +14,11 @@ case "$a" in
   "-t -f UUID,NAME connection show") echo "'$U':Hotspot" ;;
   "-g 802-11-wireless.mode connection show uuid '$U'") echo ap ;;
   "-g 802-11-wireless-security.key-mgmt connection show uuid '$U'") [[ -e $ST/open ]] || echo wpa-psk ;;
-  "-s -g 802-11-wireless-security.psk connection show uuid '$U'") [[ -e $ST/nopsk ]] || echo longenough ;;
+  "--escape no -s -g 802-11-wireless-security.psk connection show uuid '$U'") if [[ -e $ST/psk ]]; then cat "$ST/psk"; else [[ -e $ST/nopsk ]] || echo longenough; fi ;;
   "-g 802-11-wireless-security.proto connection show uuid '$U'") if [[ -e $ST/wpa1 ]]; then echo wpa; else echo rsn; fi ;;
   "-g 802-11-wireless-security.pairwise connection show uuid '$U'") echo ccmp ;;
-  "-s -g 802-11-wireless.ssid connection show uuid '$U'") echo "Phone hotspot" ;;
+  "-g 802-11-wireless-security.group connection show uuid '$U'") if [[ -e $ST/tkipgroup ]]; then echo tkip; else echo ccmp; fi ;;
+  "--escape no -s -g 802-11-wireless.ssid connection show uuid '$U'") if [[ -e $ST/ssid ]]; then cat "$ST/ssid"; else echo "Phone hotspot"; fi ;;
   "-g GENERAL.CON-UUID device show wlp1s0") echo '$W' ;;
   "connection modify uuid '$U' "*) ;;
   "connection up uuid '$U' ifname ap0") [[ -e $ST/failup ]] || { cat "$ST/upstart" 2>/dev/null || echo 0; } > "$ST/up" ;;
@@ -316,8 +317,18 @@ refused() { : > "$st/log"; rm -f "$tmp/run/last-stop"
 echo hostapd > "$tmp/backend"; refused "hostapd not installed" "the hostapd backend is not installed"
 echo 'wpa_supplicant' > "$tmp/backend"; refused "an unknown backend" "unknown hotspot backend: wpa_supplicant"
 echo 'b@d;x' > "$tmp/backend"; refused "a garbled backend" "unknown hotspot backend: ?"
+: > "$tmp/backend"; refused "an empty backend file" "the hotspot backend file is empty"
+printf '  \n\t\n' > "$tmp/backend"; refused "a blank backend file" "the hotspot backend file is empty"
+printf 'nm\nhostapd\n' > "$tmp/backend"; refused "a two-word backend file" "the hotspot backend file has more than one word"
+rm -f "$tmp/backend"; ln -s "$tmp/nowhere" "$tmp/backend"; refused "a dangling backend link" "the hotspot backend file can't be read"
+rm -f "$tmp/backend"; mkdir "$tmp/backend"; refused "a backend directory" "the hotspot backend file can't be read"
+rmdir "$tmp/backend"; printf 'nm\r\n' > "$tmp/backend"; echo 0 > "$st/upstart"; ap run >/dev/null || { echo "FAIL: nm with CRLF refused" >&2; exit 1; }
+ap down >/dev/null
 rm -f "$tmp/backend"
 for v in wpa1 open WPA1 wep; do echo "security=$v" > "$tmp/hotspot.conf"; refused "security=$v" "only WPA2 is allowed (security=$(tr A-Z a-z <<< "$v"))"; done
+echo " security = wpa1" > "$tmp/hotspot.conf"; refused "security = wpa1 with blanks" "only WPA2 is allowed (security=wpa1)"
+rm -f "$tmp/hotspot.conf"; echo "security=open" > "$tmp/devconf"; refused "the device's security=open" "only WPA2 is allowed (security=open)"
+rm -f "$tmp/devconf"
 echo security=wpa2 > "$tmp/hotspot.conf"; echo 0 > "$st/upstart"; ap run >/dev/null || { echo "FAIL: security=wpa2 refused" >&2; exit 1; }
 ap down >/dev/null; rm -f "$tmp/hotspot.conf"
 # a profile that still reads WPA1 after the bind: no access point
@@ -326,6 +337,9 @@ ap run >/dev/null 2>&1 && { echo "FAIL: started a WPA1 profile" >&2; exit 1; }
 eq "$(cat "$tmp/run/last-stop")" "failed: the Hotspot settings are not WPA2"
 (( $(grep -c "connection up uuid $U" "$st/log" || true) == 0 )) || { echo "FAIL: WPA1 profile brought up" >&2; exit 1; }
 rm -f "$st/wpa1"; ap down >/dev/null
+touch "$st/tkipgroup"; ap run >/dev/null 2>&1 && { echo "FAIL: started with a TKIP group cipher" >&2; exit 1; }
+eq "$(cat "$tmp/run/last-stop")" "failed: the Hotspot settings are not WPA2"
+rm -f "$st/tkipgroup"; ap down >/dev/null
 # a hostapd plug-in (a stub here, the real one is H0R1Z0N's): up gets IFACE and SSID/passphrase on stdin, after the
 # isolation; alive is polled; down runs at the stop; NetworkManager's AP is never touched
 mkdir -p "$tmp/backends"; printf '#!/bin/bash\necho "plug $*" >> "$ST/log"\ncase $1 in up) cat > "$ST/plug-in"; touch "$ST/plug-up" ;; alive) [[ -e $ST/plug-up ]] && n=$(cat "$ST/plug-n" 2>/dev/null || echo 0) && echo $((n+1)) > "$ST/plug-n" && (( n < 2 )) ;; down) rm -f "$ST/plug-up" ;; esac\n' > "$tmp/backends/hostapd"
@@ -346,6 +360,26 @@ printf '#!/bin/bash\necho "plug $*" >> "$ST/log"; [[ $1 == down ]]\n' > "$tmp/ba
 ap run >/dev/null 2>&1 && { echo "FAIL: a failed hostapd up started" >&2; exit 1; }
 eq "$(cat "$tmp/run/last-stop")" "failed: the access point did not start"
 ap down >/dev/null; [[ -e $st/ap0 ]] && { echo "FAIL: ap0 left after a failed hostapd up" >&2; exit 1; }
+# up fails while alive says yes: refused all the same
+printf '#!/bin/bash\necho "plug $*" >> "$ST/log"; [[ $1 != up ]]\n' > "$tmp/backends/hostapd"
+ap run >/dev/null 2>&1 && { echo "FAIL: a hostapd up that failed counted as started" >&2; exit 1; }
+eq "$(cat "$tmp/run/last-stop")" "failed: the access point did not start"
+# its down fails (alive says no): the isolation stays, ap0 still goes
+printf '#!/bin/bash\necho "plug $*" >> "$ST/log"; [[ $1 == up ]]\n' > "$tmp/backends/hostapd"
+: > "$st/log"; ap down >/dev/null
+[[ -e $I ]] || { echo "FAIL: isolation cleared after a failed hostapd down" >&2; exit 1; }
+[[ -e $st/ap0 ]] && { echo "FAIL: ap0 left after a failed hostapd down" >&2; exit 1; }
+# a working down clears it on the next stop
+printf '#!/bin/bash\necho "plug $*" >> "$ST/log"; [[ $1 == down ]]\n' > "$tmp/backends/hostapd"
+ap down >/dev/null; [[ -e $I ]] && { echo "FAIL: isolation left after a good hostapd down" >&2; exit 1; }
+# name and password with ':' and '\' reach the plug-in as typed; over 63 characters is refused
+printf '#!/bin/bash\necho "plug $*" >> "$ST/log"\ncase $1 in up) cat > "$ST/plug-in"; touch "$ST/plug-up" ;; alive) [[ -e $ST/plug-up ]] && n=$(cat "$ST/plug-n" 2>/dev/null || echo 0) && echo $((n+1)) > "$ST/plug-n" && (( n < 2 )) ;; down) rm -f "$ST/plug-up" ;; esac\n' > "$tmp/backends/hostapd"
+printf '%s\n' 'a:b\c' > "$st/ssid"; printf '%s\n' 'pa:ss\word' > "$st/psk"; rm -f "$st/plug-n"; ap run >/dev/null
+eq "$(cat "$st/plug-in")" "$(printf '%s\n%s' 'a:b\c' 'pa:ss\word')"
+ap down >/dev/null
+printf '%064d\n' 0 > "$st/psk"; ap run >/dev/null 2>&1 && { echo "FAIL: a 64-character passphrase went to hostapd" >&2; exit 1; }
+eq "$(cat "$tmp/run/last-stop")" "failed: the Hotspot password must be 8 to 63 characters"
+ap down >/dev/null; rm -f "$st/ssid" "$st/psk"
 rm -rf "$tmp/backend" "$tmp/backends"
 
 echo "hotspot-ap: ok"

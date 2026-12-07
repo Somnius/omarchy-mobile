@@ -52,6 +52,8 @@ out=$(be set "New name" "newpassword") && fail "set exits 0 when the stop fails"
 [[ $(be on) == error:* ]] || fail "on says error when systemctl fails"
 echo "failed: the hostapd backend is not installed" > "$tmp/run/last-stop"
 [[ $(be on) == "error: the hotspot did not start (failed: the hostapd backend is not installed)" ]] || fail "on shows hotspot-ap's reason"
+echo ended > "$tmp/run/last-stop"
+[[ $(be on) == "error: the hotspot did not start" ]] || fail "on must not show a stale reason"
 rm -f "$tmp/run/last-stop"
 rm -f "$ST/sysfail"
 # set while off: saved only
