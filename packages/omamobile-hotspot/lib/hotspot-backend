@@ -65,10 +65,14 @@ on() {
   fi
   # waits for the unit to be ready (Type=notify), so a start that fails says so
   # hotspot-ap leaves why in last-stop (a refused backend, security= other than wpa2, ...); shown with the error
+  local t0; t0=$(date +%s)
   if ! timeout 130 systemctl start "$UNIT" >/dev/null 2>&1; then
     local why; why=$(head -n 1 "$RUN/last-stop" 2>/dev/null | tr -cd 'A-Za-z0-9 .,:=()?_-' | head -c 120) || why=''
     # only a reason from this start (an "ended" left from the last run says nothing about it)
     [[ $why == failed:* || $why == too-hot ]] || why=''
+    # and only one written since this start began; a stale file from an older run is dropped
+    local mt; mt=$(stat -c %Y "$RUN/last-stop" 2>/dev/null) || mt=0
+    (( mt >= t0 )) || why=''
     echo "error: the hotspot did not start${why:+ ($why)}"; exit 1
   fi
 }

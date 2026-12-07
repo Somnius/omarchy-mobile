@@ -320,6 +320,7 @@ echo 'b@d;x' > "$tmp/backend"; refused "a garbled backend" "unknown hotspot back
 : > "$tmp/backend"; refused "an empty backend file" "the hotspot backend file is empty"
 printf '  \n\t\n' > "$tmp/backend"; refused "a blank backend file" "the hotspot backend file is empty"
 printf 'nm\nhostapd\n' > "$tmp/backend"; refused "a two-word backend file" "the hotspot backend file has more than one word"
+printf 'n m\n' > "$tmp/backend"; refused "a backend with a blank inside" "the hotspot backend file has more than one word"
 rm -f "$tmp/backend"; ln -s "$tmp/nowhere" "$tmp/backend"; refused "a dangling backend link" "the hotspot backend file can't be read"
 rm -f "$tmp/backend"; mkdir "$tmp/backend"; refused "a backend directory" "the hotspot backend file can't be read"
 rmdir "$tmp/backend"; printf 'nm\r\n' > "$tmp/backend"; echo 0 > "$st/upstart"; ap run >/dev/null || { echo "FAIL: nm with CRLF refused" >&2; exit 1; }
