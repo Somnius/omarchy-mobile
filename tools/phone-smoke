@@ -179,6 +179,21 @@ else case $slot in
   "") check skip 1 "boot" "kernel $release, no slot in bootconfig or on the command line" ;;
   *) check "not ok" 1 "boot" "kernel $release on slot ${slot#_}: $want_from" ;;
 esac; fi
+# The kernel console. On gs201 (Pixel 7 Pro, Pixel 7) our device tree's only
+# Samsung UART, ttySAC0, is the Bluetooth chip's. With the bootloader's apc
+# debug UART on (fastboot oem uart enable apc), ABL adds console=ttySAC0 and an
+# earlycon, so kernel messages go to the BCM4389: Bluetooth's patch download
+# fails, and on a 7 Pro the boot-time AoC start and the release kernel hung
+# (#1187). Only the console's port is reported, not the command line.
+# The board's compatible strings (NUL-separated in the device tree)
+board_compat=" $(tr '\0' ' ' 2>/dev/null <"$compat_from") "
+if [[ $board_compat == *" google,gs201 "* ]]; then
+  if grep -qE '(^| )console=ttySAC0([ ,]|$)' "$sr/proc/cmdline" 2>/dev/null; then
+    check "not ok" 0 "console" "on ttySAC0, the Bluetooth UART: the bootloader's apc debug UART is on; fastboot oem uart disable apc"
+  else
+    check ok 0 "console" "not on ttySAC0 (the Bluetooth UART)"
+  fi
+fi
 
 # ---------------------------------------------------------------- storage
 # Keep the existing Pixel policy: allow userdata and the running slot's boot images.
@@ -301,8 +316,7 @@ zumapro_known_errors=(
   # the kernel's NCI core logs instead of handling
   'nci: nci_ntf_packet: unknown ntf opcode 0x107'
 )
-# The board's compatible strings (NUL-separated in the device tree)
-board_compat=" $(tr '\0' ' ' 2>/dev/null <"$compat_from") "
+# The board's compatible strings: board_compat, read in the boot section
 [[ $board_compat == *" google,zumapro "* ]] && known_errors+=("${zumapro_known_errors[@]}")
 # Known lines that stay visible: "ceiling|label|regex". Each is counted and
 # named in the kernel health row; with a ceiling, the lines beyond it count as
