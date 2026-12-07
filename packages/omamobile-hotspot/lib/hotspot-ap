@@ -47,6 +47,24 @@
 # The profile also asks for AP isolation (802-11-wireless.ap-isolation), so clients don't talk to each other inside
 # the radio, where nftables never sees it; whether the firmware honours it is the driver's.
 # Limit: a public-address network behind the uplink's router (not on-link) can't be told from the internet.
+# Backend (Derek's plan on #1001): which program runs the access point, from the device package's file
+# /usr/share/omamobile/hotspot/backend, one word on its first line:
+#   nm (or no file)  NetworkManager's "Hotspot" profile on the interface (the path above; the husky's)
+#   hostapd          the plug-in /usr/lib/omamobile-hotspot/backends/hostapd (not in this package yet; for phones whose
+#                    firmware can't serve NetworkManager's AP mode, the 7 Pro on #1208)
+#   anything else, an unreadable file, or hostapd without its plug-in: refused with the reason in last-stop; never a
+#   silent fallback to another backend, never an open network.
+# The plug-in interface (backends/NAME, executable, run as root by this script only):
+#   NAME up IFACE      SSID on the first line of stdin, the passphrase (8-63 chars) on the second; start the access point
+#                      on IFACE (already made by this script, or the Wi-Fi device itself) with WPA2-PSK, RSN and CCMP only
+#                      (no WPA1/TKIP, no open, no WEP), client isolation in the radio (hostapd ap_isolate=1), IPv4 only, its
+#                      own DHCP/DNS on IFACE and masquerading out of the uplink; exit 0 only once clients can join.
+#   NAME alive IFACE   exit 0 while the access point runs (polled every few seconds; non-zero ends the hotspot)
+#   NAME down IFACE    stop it and give IFACE back; must succeed when nothing runs (it runs after every end)
+# Everything else stays here and is the same for every backend: the opt-in, the WPA2 checks on the "Hotspot" profile
+# (its SSID and password are the page's, whatever the backend), the interface, UFW, forwarding, the nftables isolation
+# (in place before up, out only after down), the client list and the temperature stop.
+# security= (either conf file): empty or wpa2 only; wpa1, open or anything else is refused (#1208's decision).
 # Why it stopped is left in /run/omamobile-hotspot/last-stop (too-hot, ended, failed: ...), for a look after the fact.
 set -uo pipefail
 export LC_ALL=C
@@ -57,6 +75,30 @@ CONF=${OMAMOBILE_HOTSPOT_CONF:-/etc/omamobile/hotspot.conf}
 DEVCONF=${OMAMOBILE_HOTSPOT_DEVCONF:-/usr/share/omamobile/hotspot.conf}
 # a value from the owner's file, else the device's
 conf() { local v=''; [[ -r $CONF ]] && v=$(sed -n "s/^$1=//p" "$CONF" 2>/dev/null | head -n 1); [[ -z $v && -r $DEVCONF ]] && v=$(sed -n "s/^$1=//p" "$DEVCONF" 2>/dev/null | head -n 1); printf '%s' "$v"; }
+BACKEND_FILE=${OMAMOBILE_HOTSPOT_BACKEND_FILE:-/usr/share/omamobile/hotspot/backend}
+BACKENDS=${OMAMOBILE_HOTSPOT_BACKENDS:-/usr/lib/omamobile-hotspot/backends}
+# sets BACKEND (nm|hostapd), or REFUSE and returns 1; see the header
+pick_backend() {
+  local v=nm
+  BACKEND='' REFUSE=''
+  if [[ -e $BACKEND_FILE ]]; then
+    [[ -r $BACKEND_FILE ]] || { REFUSE="the hotspot backend file can't be read"; return 1; }
+    v=$(sed -n '1{s/[[:space:]]//g;p;}' "$BACKEND_FILE" 2>/dev/null)
+  fi
+  case ${v:-nm} in
+    nm) BACKEND=nm ;;
+    hostapd) [[ -f $BACKENDS/hostapd && -x $BACKENDS/hostapd ]] || { REFUSE="the hostapd backend is not installed"; return 1; }
+      BACKEND=hostapd ;;
+    *) [[ $v =~ ^[A-Za-z0-9_.-]{1,32}$ ]] || v='?'; REFUSE="unknown hotspot backend: $v"; return 1 ;;
+  esac
+}
+# WPA2 only: security= empty or wpa2; 1 otherwise (REFUSE says why)
+check_security() {
+  local v; v=$(conf security | tr -d '[:space:]' | tr 'A-Z' 'a-z')
+  case $v in ''|wpa2) return 0 ;; esac
+  [[ $v =~ ^[a-z0-9_.-]{1,16}$ ]] || v='?'
+  REFUSE="only WPA2 is allowed (security=$v)"; return 1
+}
 SYSCTL=${OMAMOBILE_HOTSPOT_SYSCTL:-/proc/sys/net/ipv4/conf}
 NFT=${OMAMOBILE_HOTSPOT_NFT:-nft}        # the tests point it at a stub, or at nothing
 # SoC millidegrees from stop_temp_mc=: no start at or above it, and two reads in a row end it; 0 or unset = off
@@ -244,6 +286,42 @@ iso_clear() {
   rm -f "$RUN/iso-state"
 }
 
+# ---- the access point itself, per backend (nm here; others through the plug-in interface in the header)
+# ap_up UUID: 0 once the access point is up on $AP
+ap_up() {
+  if [[ $BACKEND == nm ]]; then
+    nm connection modify uuid "$1" connection.interface-name "$AP" connection.autoconnect no 802-11-wireless.mode ap \
+      802-11-wireless.band bg 802-11-wireless-security.key-mgmt wpa-psk 802-11-wireless-security.pmf 3 \
+      802-11-wireless-security.proto rsn 802-11-wireless-security.pairwise ccmp 802-11-wireless-security.group ccmp ipv4.method shared ipv6.method ignore 802-11-wireless.ap-isolation yes >/dev/null 2>&1 \
+      || { stopped "failed: could not bind the Hotspot settings"; return 1; }
+    # read back: WPA2-PSK, RSN, CCMP only, or no start (never a WPA1 or open access point)
+    local k p pw
+    k=$(nm -g 802-11-wireless-security.key-mgmt connection show uuid "$1" 2>/dev/null | head -n 1)
+    p=$(nm -g 802-11-wireless-security.proto connection show uuid "$1" 2>/dev/null | head -n 1)
+    pw=$(nm -g 802-11-wireless-security.pairwise connection show uuid "$1" 2>/dev/null | head -n 1)
+    [[ $k == wpa-psk && $p == rsn && $pw == ccmp ]] || { stopped "failed: the Hotspot settings are not WPA2"; log "profile reads key-mgmt=$k proto=$p pairwise=$pw: refused"; return 1; }
+    iso_sync || { stopped "failed: client isolation could not be applied"; return 1; }
+    timeout 45 nmcli -w 40 connection up uuid "$1" ifname "$AP" >/dev/null 2>&1 || :
+  else
+    iso_sync || { stopped "failed: client isolation could not be applied"; return 1; }
+    local ssid psk
+    ssid=$(nm -s -g 802-11-wireless.ssid connection show uuid "$1" 2>/dev/null | head -n 1)
+    psk=$(nm -s -g 802-11-wireless-security.psk connection show uuid "$1" 2>/dev/null | head -n 1)
+    [[ -n $ssid ]] || { stopped "failed: the Hotspot settings have no name"; return 1; }
+    printf '%s\n%s\n' "$ssid" "$psk" | timeout 60 "$BACKENDS/$BACKEND" up "$AP" || :
+  fi
+  ap_alive "$1" || { stopped "failed: the access point did not start"; log "$BACKEND: the access point did not come up on $AP"; return 1; }
+}
+ap_alive() {
+  if [[ $BACKEND == nm ]]; then active_on_ap "${1:-}"; else timeout 10 "$BACKENDS/$BACKEND" alive "$AP" >/dev/null 2>&1; fi
+}
+ap_down() {
+  if [[ $BACKEND == nm ]]; then [[ -n ${1:-} ]] && { nm connection down uuid "$1" >/dev/null 2>&1 || :; }
+  elif [[ -x $BACKENDS/$BACKEND ]]; then timeout 30 "$BACKENDS/$BACKEND" down "$AP" >/dev/null 2>&1 || log "$BACKEND: down failed"
+  else log "$BACKEND: backend missing, nothing to stop"; fi
+  return 0
+}
+
 run() {
   mkdir -p "$RUN"; rm -f "$RUN/last-stop" "$RUN/clients"
   local t sta phy hs i hot=0
@@ -251,9 +329,12 @@ run() {
   # a reconnect left from the last stop must not bring the client connection up over this start (stopped only now,
   # after the checks, so a refused start leaves it running; its saved connection is kept below if the read is empty)
   timeout 8 systemctl stop "$RUNIT.service" >/dev/null 2>&1 || :; rm -f "$RUN/reconnecting"
-  printf '%s\n' "$AP" > "$RUN/iface"
+  pick_backend || { stopped "failed: $REFUSE"; log "$REFUSE: not starting"; exit 1; }
+  check_security || { stopped "failed: $REFUSE"; log "$REFUSE: not starting"; exit 1; }
+  printf '%s\n' "$AP" > "$RUN/iface"; printf '%s\n' "$BACKEND" > "$RUN/backend"
   hs=$(hsuuid) || { stopped "failed: no Hotspot settings"; log "no Hotspot profile"; exit 1; }
-  # never an open network: a profile without a WPA key (a half-made one) is refused
+  # never an open network: a profile without a WPA key (a half-made one) is refused; sae is rewritten to wpa-psk by the
+  # nm bind (the firmware has no SAE offload, #1208)
   case $(nm -g 802-11-wireless-security.key-mgmt connection show uuid "$hs" 2>/dev/null | head -n 1) in
     wpa-psk|sae) ;;
     *) stopped "failed: the Hotspot settings have no password"; log "Hotspot profile without WPA key: refused"; exit 1 ;;
@@ -283,15 +364,9 @@ run() {
     sta=$AP; printf '%s\n' "$sta" > "$RUN/sta"; rm -f "$RUN/created"
     save_uplink "$sta"
   fi
-  nm connection modify uuid "$hs" connection.interface-name "$AP" connection.autoconnect no 802-11-wireless.mode ap \
-    802-11-wireless.band bg 802-11-wireless-security.pmf 3 \
-    802-11-wireless-security.proto rsn 802-11-wireless-security.pairwise ccmp 802-11-wireless-security.group ccmp ipv4.method shared ipv6.method ignore 802-11-wireless.ap-isolation yes >/dev/null 2>&1 \
-    || { stopped "failed: could not bind the Hotspot settings"; exit 1; }
   # rules persist across a power loss while on: clear any left, then add the set once
   if ufw_on; then ufw_del; ufw_add; fi
-  iso_sync || { stopped "failed: client isolation could not be applied"; exit 1; }
-  timeout 45 nmcli -w 40 connection up uuid "$hs" ifname "$AP" >/dev/null 2>&1 || :
-  active_on_ap "$hs" || { stopped "failed: the access point did not start"; log "profile did not come up on $AP"; exit 1; }
+  ap_up "$hs" || exit 1
   # shellcheck disable=SC2046
   fwd_on "$AP" $(uplinks)
   log "on: $AP up, uplink $(uplink)"
@@ -299,7 +374,7 @@ run() {
   clients
   while :; do
     sleep "$POLL"
-    active_on_ap "$hs" || { stopped "ended"; log "the profile went down"; exit 0; }
+    ap_alive "$hs" || { stopped "ended"; log "the access point went down"; exit 0; }
     # an uplink that came up meanwhile (mobile data after Wi-Fi) gets forwarding too
     # shellcheck disable=SC2046
     fwd_on "$AP" $(uplinks)
@@ -316,7 +391,10 @@ down() {
   mkdir -p "$RUN"; rm -f "$RUN/clients"     # first: the backend counts clients from this file
   local hs sta uu i
   hs=$(hsuuid) || hs=''
-  [[ -n $hs ]] && { nm connection down uuid "$hs" >/dev/null 2>&1 || :; }
+  # the backend run used; else the device's choice; a refused one tears down the nm way (harmless with nothing up)
+  BACKEND=$(cat "$RUN/backend" 2>/dev/null) || BACKEND=''
+  case $BACKEND in nm|hostapd) ;; *) pick_backend || BACKEND=nm ;; esac
+  ap_down "$hs"
   ufw_del
   fwd_restore
   # only an interface this script made is deleted (never the Wi-Fi device itself)
@@ -328,7 +406,7 @@ down() {
   # made interface deleted); otherwise it stays and the next down or a reboot takes it
   # cleared only on a clear answer that the profile is down: a NetworkManager that doesn't answer (or no profile found)
   # while ap0 still exists as an access point keeps the table
-  if active_on_ap "$hs" || [[ $(cat "$RUN/created" 2>/dev/null) == "$AP" ]] \
+  if ap_alive "$hs" || [[ $(cat "$RUN/created" 2>/dev/null) == "$AP" ]] \
      || { ! timeout 10 nmcli -t -f DEVICE connection show --active >/dev/null 2>&1 && iw dev "$AP" info 2>/dev/null | grep -c 'type AP' >/dev/null; }; then
     [[ -e $RUN/iso-state ]] && log "client isolation: $AP may still be up; left in place"
   else
