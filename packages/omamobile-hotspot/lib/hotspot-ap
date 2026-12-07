@@ -84,11 +84,11 @@ pick_backend() {
   # a dangling link or a directory counts as a file that is there and can't be read, never as "no file"
   if [[ -e $BACKEND_FILE || -L $BACKEND_FILE ]]; then
     [[ -f $BACKEND_FILE && -r $BACKEND_FILE ]] || { REFUSE="the hotspot backend file can't be read"; return 1; }
-    # blanks (CR too) dropped, blank lines skipped; exactly one word, else refused
-    v=$(sed 's/[[:space:]]//g' "$BACKEND_FILE" 2>/dev/null) || { REFUSE="the hotspot backend file can't be read"; return 1; }
+    # blanks (CR too) trimmed from line ends, blank lines skipped; exactly one word, else refused
+    v=$(sed 's/^[[:space:]]*//; s/[[:space:]]*$//' "$BACKEND_FILE" 2>/dev/null) || { REFUSE="the hotspot backend file can't be read"; return 1; }
     v=$(grep -v '^$' <<< "$v" || true)
     [[ -n $v ]] || { REFUSE="the hotspot backend file is empty"; return 1; }
-    [[ $v == *$'\n'* ]] && { REFUSE="the hotspot backend file has more than one word"; return 1; }
+    [[ $v == *[[:space:]]* ]] && { REFUSE="the hotspot backend file has more than one word"; return 1; }
   fi
   case $v in
     nm) BACKEND=nm ;;
@@ -426,7 +426,7 @@ down() {
   # while ap0 still exists as an access point keeps the table
   # a plug-in backend: only a down that worked, with alive saying no and no access point left on $AP, clears it
   if ap_alive "$hs" || [[ $(cat "$RUN/created" 2>/dev/null) == "$AP" ]] \
-     || { [[ $BACKEND != nm ]] && { (( downrc )) || iw dev "$AP" info 2>/dev/null | grep -q 'type AP'; }; } \
+     || { [[ $BACKEND != nm ]] && { (( downrc )) || iw dev "$AP" info 2>/dev/null | grep -c 'type AP' >/dev/null; }; } \
      || { ! timeout 10 nmcli -t -f DEVICE connection show --active >/dev/null 2>&1 && iw dev "$AP" info 2>/dev/null | grep -c 'type AP' >/dev/null; }; then
     [[ -e $RUN/iso-state ]] && log "client isolation: $AP may still be up; left in place"
   else

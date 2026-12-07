@@ -51,9 +51,12 @@ out=$(be set "New name" "newpassword") && fail "set exits 0 when the stop fails"
 [[ $out == error:* ]] && (( $(grep -c "^systemctl start" "$ST/log" || true) == 0 )) || fail "a failed stop must not start"
 [[ $(be on) == error:* ]] || fail "on says error when systemctl fails"
 echo "failed: the hostapd backend is not installed" > "$tmp/run/last-stop"
+touch -d 'now + 1 minute' "$tmp/run/last-stop"  # as if written during this start (no second-boundary flake)
 [[ $(be on) == "error: the hotspot did not start (failed: the hostapd backend is not installed)" ]] || fail "on shows hotspot-ap's reason"
 echo ended > "$tmp/run/last-stop"
 [[ $(be on) == "error: the hotspot did not start" ]] || fail "on must not show a stale reason"
+echo "failed: old" > "$tmp/run/last-stop"; touch -d '2000-01-01' "$tmp/run/last-stop"
+[[ $(be on) == "error: the hotspot did not start" ]] || fail "on must not show a failed: reason from an older run"
 rm -f "$tmp/run/last-stop"
 rm -f "$ST/sysfail"
 # set while off: saved only
