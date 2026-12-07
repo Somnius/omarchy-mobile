@@ -246,6 +246,13 @@ function sameRows(a, b) {
   return JSON.stringify(a || null) === JSON.stringify(b || null)
 }
 
+// Where a list scrolled `offset` px past its start may sit once its rows
+// change: the same offset, cut back to the new content's last screenful.
+function keptOffset(offset, contentHeight, viewHeight) {
+  var max = Math.max(0, (Number(contentHeight) || 0) - (Number(viewHeight) || 0))
+  return Math.min(Math.max(0, Number(offset) || 0), max)
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     findDevice: findDevice,
@@ -267,6 +274,7 @@ if (typeof module !== "undefined") {
     nmcliConnectArgv: nmcliConnectArgv,
     nmcliFailureMessage: nmcliFailureMessage,
     listEntries: listEntries,
-    sameRows: sameRows
+    sameRows: sameRows,
+    keptOffset: keptOffset
   }
 }

@@ -175,6 +175,14 @@ test("sameRows compares by value", () => {
   assert.strictEqual(M.sameRows(null, undefined), true)
 })
 
+test("keeps a list's scroll offset across a rebuild, cut to its new length", () => {
+  assert.strictEqual(M.keptOffset(300, 1000, 600), 300)
+  assert.strictEqual(M.keptOffset(300, 800, 600), 200)
+  assert.strictEqual(M.keptOffset(300, 500, 600), 0)
+  assert.strictEqual(M.keptOffset(-40, 1000, 600), 0)
+  assert.strictEqual(M.keptOffset(undefined, 1000, 600), 0)
+})
+
 let failed = 0
 for (const [name, fn] of tests) {
   try {

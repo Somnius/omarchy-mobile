@@ -137,9 +137,20 @@ Item {
     var rows = WifiModel.buildRows(networkObjects, WifiSecurityType.Open, WifiSecurityType.Owe)
     var visible = rows.available.slice()
     if (rows.connected) visible.push(rows.connected)
-    savedRows = WifiModel.savedOutOfRange(savedProfiles, visible)
-    var next = WifiModel.listEntries(rows, savedRows, wifiOn)
-    if (!WifiModel.sameRows(next, entries)) entries = next
+    var saved = WifiModel.savedOutOfRange(savedProfiles, visible)
+    var next = WifiModel.listEntries(rows, saved, wifiOn)
+    // A new array resets the list to its top, so put it back where it was,
+    // cut to the new list's length. Not while a finger or flick is moving
+    // it (a forced sync only waits for a drag, so pull-to-scan keeps its
+    // overscroll): the 2 s poll tries again, with savedRows left as shown.
+    if (!WifiModel.sameRows(next, entries)) {
+      if (force ? list.dragging : list.moving) return
+      var offset = list.contentY - list.originY
+      entries = next
+      list.forceLayout()
+      list.contentY = list.originY + WifiModel.keptOffset(offset, list.contentHeight, list.height)
+    }
+    savedRows = saved
     checkAction()
   }
 
