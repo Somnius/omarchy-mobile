@@ -539,6 +539,16 @@ kill -TERM "$pid"; rc=0; wait "$pid" || rc=$?
 [[ -e $w/state/wifi-bringup-started ]] || fail "a stop after 'Dongle setup failed' keeps the marker"
 grep -q 'failed firmware download' "$w/log3" || fail "a stop after a failed download says so"
 rm -f "$w/state/wifi-bringup-started" "$w/in-modprobe"; : > "$w/klog"
+# 'FW failed' only in dmesg, with journalctl failing, also keeps it.
+mv "$w/bin/journalctl" "$w/journalctl.ok"; printf '#!/bin/sh\nexit 1\n' > "$w/bin/journalctl"; chmod +x "$w/bin/journalctl"
+echo 'brcmfmac: brcmf_fw_get_firmwares: FW failed' > "$w/klog"
+PATH=$w/bin:$PATH bash "$w/start" > "$w/log4" 2>&1 & pid=$!
+for _ in $(seq 100); do [[ -e $w/in-modprobe ]] && break; sleep 0.05; done
+kill -TERM "$pid"; rc=0; wait "$pid" || rc=$?
+((rc == 143)) || fail "a stop after 'FW failed' in dmesg exits 143 (got $rc)"
+[[ -e $w/state/wifi-bringup-started ]] || fail "a stop after 'FW failed' in dmesg keeps the marker"
+mv "$w/journalctl.ok" "$w/bin/journalctl"
+rm -f "$w/state/wifi-bringup-started" "$w/in-modprobe"; : > "$w/klog"
 date -Is > "$w/state/wifi-bringup-started"
 PATH=$w/bin:$PATH bash "$w/start" > "$w/log2" 2>&1 || fail "a marker left by a hang still skips Wi-Fi cleanly"
 grep -q 'never finished' "$w/log2" || fail "a marker left by a hang still skips Wi-Fi"

@@ -12,8 +12,9 @@
 # (SIGTERM, e.g. omamobile-sleep's restart after a wake that came in the
 # middle of the bring-up, #1012) is not a hang: once the running command
 # returns, the script clears the marker on the way out and the next start goes
-# ahead. If the command never returns (or systemd SIGKILLs the script after
-# the stop timeout), the marker stays, as for a hang.
+# ahead, unless this boot's kernel log already shows a failed firmware
+# download, which keeps the marker. If the command never returns (or systemd
+# SIGKILLs the script after the stop timeout), the marker stays, as for a hang.
 #   omamobile-wifi-start [--retry]
 set -uo pipefail
 
@@ -39,10 +40,13 @@ finish() { rm -f "$marker"; sync -f "$state" 2>/dev/null || sync; }
 # A reboot clears the marker too: systemd sends the same SIGTERM at shutdown.
 # A stop after this boot's log already shows a failed firmware download keeps
 # the marker: that bring-up was failing, so the next boot skips Wi-Fi.
-# grep without -q reads to the end (no SIGPIPE under pipefail).
+# Both logs are read (journald can lag or be off), and only grep's status
+# counts, so a timed-out or failed read cannot hide a match under pipefail.
+# grep without -q reads to the end (no SIGPIPE).
 fw_failed() {
-  { timeout 5 journalctl -k -b -q --no-pager 2>/dev/null || timeout 5 dmesg 2>/dev/null; } |
+  { timeout 5 journalctl -k -b -q --no-pager 2>/dev/null; timeout 5 dmesg 2>/dev/null; } |
     grep -E 'Dongle setup failed|FW failed' > /dev/null
+  return "${PIPESTATUS[1]}"
 }
 stopped() {
   if fw_failed; then
