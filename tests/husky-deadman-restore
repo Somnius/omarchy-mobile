@@ -22,20 +22,21 @@ src=tools/husky-deadman-phone
 } > "$tmp/fns"
 grep -c '^restore_prot()' "$tmp/fns" >/dev/null || fail "restore_prot extracted"
 
-run() {   # run: bootloader values, the driver's probe, then the undo
-  D=$tmp/d CHG=0x69 REGS=$tmp/regs WLOG=$tmp/writes bash -c '
+run() {   # run [noprot|nosaved|badbf]: bootloader values, the driver's probe, then the undo
+  CASE=${1:-} D=$tmp/d CHG=0x69 REGS=$tmp/regs WLOG=$tmp/writes LLOG=$tmp/log bash -c '
     set -u
-    mkdir -p "$D"; : > "$WLOG"
+    rm -rf "$D"; mkdir -p "$D"; : > "$WLOG"; : > "$LLOG"
     printf "%s\n" "0xb9 0x05" "0xbb 0x1d" "0xbd 0x23" "0xbf 0x0c" "0xc2 0x13" "0xc5 0x6a" "0xcb 0x00" > "$REGS"
-    rd() { awk -v r="$2" "\$1 == r {print \$2}" "$REGS"; }
+    rd() { [[ ${BAD:-} && $2 == 0xbf ]] && { echo xx; return; }; awk -v r="$2" "\$1 == r {print \$2}" "$REGS"; }
     wr() { echo "$2 $3" >> "$WLOG"
            awk -v r="$2" -v v="$3" "\$1 == r {\$2 = v} {print}" "$REGS" > "$REGS.n"; mv "$REGS.n" "$REGS"; }
-    log() { :; }
+    log() { echo "$*" >> "$LLOG"; }
     source "'"$tmp"'/fns"
     save_charger
     for rv in "0xbb 0x13" "0xbd 0x14" "0xbf 0x00" "0xc5 0x2a" "0xb9 0x05"; do wr $CHG $rv; done
-    : > "$WLOG"
-    restore_charger
+    : > "$WLOG"; [[ $CASE == badbf ]] && BAD=1
+    [[ $CASE == nosaved ]] && sed -i "/^0x\(bf\|c5\) /d" "$D/charger.saved"
+    if [[ $CASE == noprot ]]; then restore_charger noprot; else restore_charger; fi
   '
 }
 run || fail "restore_charger returned non-zero"
@@ -47,9 +48,20 @@ grep -qx '0xb9 0x04' "$tmp/regs" || fail "mode ends at 0x04"
 pass "0xbb 0xbd 0xc2 0xbf 0xc5 back to the saved values, mode 0x04"
 
 order=$(awk '{printf "%s=%s ", $1, $2}' "$tmp/writes")
-[[ $order == "0xbb=0x1d 0xbd=0x23 0xc2=0x13 0xbf=0x0c 0xc5=0x6a 0xbf=0x0c 0xb9=0x00 0xb9=0x04 " ]] ||
-  fail "write order: unlock 0xbf, 0xc5, 0xbf as saved, then the mode (got: $order)"
-pass "CHGPROT unlocked before 0xc5, 0xbf written back after it, mode last"
+[[ $order == "0xbb=0x1d 0xbd=0x23 0xc2=0x13 0xb9=0x00 0xb9=0x04 0xbf=0x0c 0xc5=0x6a 0xbf=0x0c " ]] ||
+  fail "write order: limits, mode, then unlock 0xbf, 0xc5, 0xbf as saved (got: $order)"
+pass "mode set to 0x4 first, then CHGPROT unlocked, 0xc5, 0xbf written back"
+grep -q MISMATCH "$tmp/log" && fail "no MISMATCH on a clean restore"
+pass "no MISMATCH line on a clean restore"
+grep -q "^0xcb " "$tmp/writes" && fail "0xcb is never written"
+pass "0xcb is not in the write log (recorded only)"
 
-grep -c 'wr $CHG 0xcb' "$src" >/dev/null && fail "0xcb is never written"
-pass "0xcb is recorded only"
+for c in noprot nosaved badbf; do
+  run $c || fail "$c: restore_charger returned non-zero"
+  grep -qx '0xb9 0x04' "$tmp/regs" || fail "$c: mode ends at 0x04"
+  grep -qx '0xbf 0x00' "$tmp/regs" && grep -qx '0xc5 0x2a' "$tmp/regs" || fail "$c: 0xbf/0xc5 left as the driver wrote them"
+  grep -qE '0x(bf|c5)=' <(awk '{printf "%s=%s\n", $1, $2}' "$tmp/writes") && fail "$c: 0xbf/0xc5 not written"
+  pass "$c: mode 0x04, 0xbf/0xc5 not touched"
+done
+grep -q 'cannot read 0xbf' "$tmp/log" || fail "badbf: logged"
+

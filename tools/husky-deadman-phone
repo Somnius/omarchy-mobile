@@ -41,7 +41,8 @@
 #               from the port; the guard only trips on battery voltage,
 #               current and temperature.
 #
-# The only charger writes are in restore_charger (the undo path).
+# The only charger writes are in restore_charger and the restore_prot it
+# calls (the undo path).
 set -u
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
@@ -132,21 +133,28 @@ restore_prot() {
   hexok "$p" && hexok "$c" || { log "no saved 0xbf/0xc5: not restored"; return 0; }
   cur=$(rd $CHG 0xbf)
   hexok "$cur" || { log "cannot read 0xbf (got '$cur'): 0xbf/0xc5 not restored"; return 0; }
-  wr $CHG 0xbf "$(printf '0x%02x' $(( cur | 0x0c )))"
-  wr $CHG 0xc5 "$c"
-  wr $CHG 0xbf "$p"
-  log "0xc5 now $(rd $CHG 0xc5) (saved $c), 0xbf now $(rd $CHG 0xbf) (saved $p)"
+  wr $CHG 0xbf "$(printf '0x%02x' $(( cur | 0x0c )))" || log "CHGPROT unlock write to 0xbf failed"
+  wr $CHG 0xc5 "$c" || log "write to 0xc5 failed"
+  wr $CHG 0xbf "$p" || log "write to 0xbf failed"
+  local nc np
+  nc=$(rd $CHG 0xc5); np=$(rd $CHG 0xbf)
+  log "0xc5 now $nc (saved $c), 0xbf now $np (saved $p)"
+  [[ $nc == "$c" ]] || log "MISMATCH: 0xc5 reads $nc, saved $c"
+  [[ $np == "$p" ]] || log "MISMATCH: 0xbf reads $np, saved $p"
+  return 0
 }
 
 # limits first, then the mode through OFF to BUCK_ON (0x4): the system runs
-# from USB and the battery is not charged
+# from USB and the battery is not charged; 0xc5/0xbf after the mode, so
+# WCINSEL is set back with charging already off. "restore_charger noprot"
+# skips 0xc5/0xbf (the driver is still bound and caches them in regmap).
+# 0xba (CHG_CNFG_01, FCHGTIME) is changed by the probe and not restored.
 restore_charger() {
-  local r v cur
+  local r v cur ok
   if [[ -f $D/charger.saved ]]; then
     while read -r r v; do
       case " $SAVE_RESTORE " in *" $r "*) hexok "$v" && wr $CHG "$r" "$v" ;; esac
     done < $D/charger.saved
-    restore_prot
     log "saved mode was $(awk '$1 == "0xb9" {print $2}' $D/charger.saved) (not restored: undo leaves charging off)"
   else
     log "no saved charger registers: only the mode is set"
@@ -157,7 +165,13 @@ restore_charger() {
   wr $CHG 0xb9 $(printf '0x%02x' $(( (cur & 0xf0) | 0x4 )))
   cur=$(rd $CHG 0xb9)
   log "charger mode now $cur (0x4 = system from USB, no charging)"
-  hexok "$cur" && (( (cur & 0xf) == 4 ))
+  ok=0; hexok "$cur" && (( (cur & 0xf) == 4 )) || ok=1
+  if [[ ${1:-} == noprot ]]; then
+    log "driver still bound: 0xbf/0xc5 not restored"
+  elif [[ -f $D/charger.saved ]]; then
+    restore_prot
+  fi
+  return $ok
 }
 
 # ---- preconditions: any failure means nothing is applied ----
@@ -224,7 +238,7 @@ revert() {
       modprobe -r max77759_charger
       if charger_loaded; then
         log "max77759_charger did NOT unload; forcing charging off anyway"
-        restore_charger
+        restore_charger noprot
         return 1
       fi
       restore_charger || { log "charging is NOT confirmed off (mode readback is not 0x4)"; return 1; } ;;
