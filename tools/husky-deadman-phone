@@ -103,21 +103,39 @@ charger_loaded() { lsmod | grep -q '^max77759_charger '; }
 # ---- charger registers: saved before the step, written back by the undo ----
 # 0xbb CHG_CNFG_02 (fast-charge current), 0xbd CNFG_04 (float voltage),
 # 0xc2 CNFG_09 (input current limit): written back. 0xb9 CNFG_00 (mode): only
-# logged. 0xbf (CHGPROT), 0xc5 CNFG_12 and 0xcb CNFG_18 are also written by
-# the driver's probe but need the CHGPROT unlock; they are recorded, never
-# written, so a person can compare them (dump).
+# logged. 0xc5 CNFG_12 (the driver clears WCINSEL, bit 6) is behind CHGPROT
+# (0xbf CNFG_06 bits 3:2, 0b11 = unlocked), so the undo unlocks CHGPROT,
+# writes 0xc5 back, then writes 0xbf back as saved (the driver's probe leaves
+# it locked, 0x00). 0xcb CNFG_18 (WDTEN) is recorded only, never written, so a
+# person can compare it (dump).
 SAVE_RESTORE="0xbb 0xbd 0xc2"
-SAVE_ONLY="0xb9 0xbf 0xc5 0xcb"
+SAVE_PROT="0xbf 0xc5"
+SAVE_ONLY="0xb9 0xcb"
 save_charger() {
   local r v
   rm -f $D/charger.saved
-  for r in $SAVE_RESTORE $SAVE_ONLY; do
+  for r in $SAVE_RESTORE $SAVE_PROT $SAVE_ONLY; do
     v=$(rd $CHG $r)
     hexok "$v" || { log "cannot read charger register $r (got '$v')"; rm -f $D/charger.saved.tmp; return 1; }
     echo "$r $v" >> $D/charger.saved.tmp
   done
   mv $D/charger.saved.tmp $D/charger.saved
   log "saved charger registers: $(tr '\n' ' ' < $D/charger.saved)"
+}
+
+# 0xc5 under the CHGPROT unlock, then 0xbf as saved. A failure here is
+# logged, not fatal: the undo's job is charging off, checked by the mode.
+restore_prot() {
+  local p c cur
+  p=$(awk '$1 == "0xbf" {print $2}' $D/charger.saved)
+  c=$(awk '$1 == "0xc5" {print $2}' $D/charger.saved)
+  hexok "$p" && hexok "$c" || { log "no saved 0xbf/0xc5: not restored"; return 0; }
+  cur=$(rd $CHG 0xbf)
+  hexok "$cur" || { log "cannot read 0xbf (got '$cur'): 0xbf/0xc5 not restored"; return 0; }
+  wr $CHG 0xbf "$(printf '0x%02x' $(( cur | 0x0c )))"
+  wr $CHG 0xc5 "$c"
+  wr $CHG 0xbf "$p"
+  log "0xc5 now $(rd $CHG 0xc5) (saved $c), 0xbf now $(rd $CHG 0xbf) (saved $p)"
 }
 
 # limits first, then the mode through OFF to BUCK_ON (0x4): the system runs
@@ -128,6 +146,7 @@ restore_charger() {
     while read -r r v; do
       case " $SAVE_RESTORE " in *" $r "*) hexok "$v" && wr $CHG "$r" "$v" ;; esac
     done < $D/charger.saved
+    restore_prot
     log "saved mode was $(awk '$1 == "0xb9" {print $2}' $D/charger.saved) (not restored: undo leaves charging off)"
   else
     log "no saved charger registers: only the mode is set"

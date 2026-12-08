@@ -1,0 +1,55 @@
+#!/bin/bash
+# SPDX-License-Identifier: MIT
+# tools/husky-deadman-phone's undo writes back 0xc5 (CHG_CNFG_12) under the
+# CHGPROT unlock and then 0xbf (CHG_CNFG_06) as saved, after the limits and
+# before the mode (aninmucek's 8a run on #867: 0xbf 0x0c->0x00 and 0xc5
+# 0x6a->0x2a were left as the driver wrote them). Runs save_charger and
+# restore_charger against a fake register file; nothing touches i2c.
+set -euo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+fail() { printf 'not ok - %s\n' "$1" >&2; exit 1; }
+pass() { printf 'ok - %s\n' "$1"; }
+
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+src=tools/husky-deadman-phone
+# the register lists and the three functions, nothing that runs
+{
+  grep -E '^(SAVE_RESTORE|SAVE_PROT|SAVE_ONLY)=' "$src"
+  grep -E '^hexok\(\)' "$src"
+  for fn in save_charger restore_prot restore_charger; do
+    awk -v fn="$fn" '$0 ~ "^"fn"\\(\\) \\{" {p=1} p {print} p && /^}/ {exit}' "$src"
+  done
+} > "$tmp/fns"
+grep -c '^restore_prot()' "$tmp/fns" >/dev/null || fail "restore_prot extracted"
+
+run() {   # run: bootloader values, the driver's probe, then the undo
+  D=$tmp/d CHG=0x69 REGS=$tmp/regs WLOG=$tmp/writes bash -c '
+    set -u
+    mkdir -p "$D"; : > "$WLOG"
+    printf "%s\n" "0xb9 0x05" "0xbb 0x1d" "0xbd 0x23" "0xbf 0x0c" "0xc2 0x13" "0xc5 0x6a" "0xcb 0x00" > "$REGS"
+    rd() { awk -v r="$2" "\$1 == r {print \$2}" "$REGS"; }
+    wr() { echo "$2 $3" >> "$WLOG"
+           awk -v r="$2" -v v="$3" "\$1 == r {\$2 = v} {print}" "$REGS" > "$REGS.n"; mv "$REGS.n" "$REGS"; }
+    log() { :; }
+    source "'"$tmp"'/fns"
+    save_charger
+    for rv in "0xbb 0x13" "0xbd 0x14" "0xbf 0x00" "0xc5 0x2a" "0xb9 0x05"; do wr $CHG $rv; done
+    : > "$WLOG"
+    restore_charger
+  '
+}
+run || fail "restore_charger returned non-zero"
+
+grep -qx '0xbf 0x0c' "$tmp/regs" || fail "0xbf restored to 0x0c ($(grep 0xbf "$tmp/regs"))"
+grep -qx '0xc5 0x6a' "$tmp/regs" || fail "0xc5 restored to 0x6a ($(grep 0xc5 "$tmp/regs"))"
+grep -qx '0xbb 0x1d' "$tmp/regs" && grep -qx '0xbd 0x23' "$tmp/regs" || fail "0xbb/0xbd restored"
+grep -qx '0xb9 0x04' "$tmp/regs" || fail "mode ends at 0x04"
+pass "0xbb 0xbd 0xc2 0xbf 0xc5 back to the saved values, mode 0x04"
+
+order=$(awk '{printf "%s=%s ", $1, $2}' "$tmp/writes")
+[[ $order == "0xbb=0x1d 0xbd=0x23 0xc2=0x13 0xbf=0x0c 0xc5=0x6a 0xbf=0x0c 0xb9=0x00 0xb9=0x04 " ]] ||
+  fail "write order: unlock 0xbf, 0xc5, 0xbf as saved, then the mode (got: $order)"
+pass "CHGPROT unlocked before 0xc5, 0xbf written back after it, mode last"
+
+grep -c 'wr $CHG 0xcb' "$src" >/dev/null && fail "0xcb is never written"
+pass "0xcb is recorded only"
