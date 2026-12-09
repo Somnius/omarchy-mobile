@@ -20,7 +20,7 @@
   "display": {
     "disableLinewrap": true,
     "separator": " ",
-    "key": { "width": 9 },
+    "key": { "width": 10 },
     "size": { "binaryPrefix": "jedec" }
   },
   "modules": [
