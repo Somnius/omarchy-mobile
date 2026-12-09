@@ -85,7 +85,9 @@ void Backend::setEthernetStatus(const QVariantMap &status) {
     else row["detail"] = tr("Disconnected");
     if (row == m_ethernetRow) return;
     m_ethernetRow = row;
-    rebuild();
+    // the row is only shown on the top level; a late answer must not reset another page's list
+    // (going back to the top level rebuilds with the stored row)
+    if (m_page == "root" && !searching()) rebuild();
 }
 void Backend::probe(const QString &tool) {
     // The same fixed-argument call the page makes (actionrunner.cpp): bash, no startup file, one `get`.
