@@ -16,7 +16,6 @@
 #
 # Against Omarchy 4.0.6 (4.0.6-1).
 diff --git i/bin/omarchy-system-sleep-lock w/bin/omarchy-system-sleep-lock
-index d471cea..b278615 100755
 --- i/bin/omarchy-system-sleep-lock
 +++ w/bin/omarchy-system-sleep-lock
 @@ -104,6 +104,47 @@ report_unsecured() {
