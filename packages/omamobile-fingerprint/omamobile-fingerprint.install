@@ -15,7 +15,7 @@ post_upgrade() {
     mkdir -p /run/omamobile-fp
     (umask 077; echo "$(date -Is) started before the upgrade (no token)" > /run/omamobile-fp/storageproxyd-started)
   fi
-  # The RPMB consent (0.1.24; needed on every board but the 7 Pro and the
+  # The RPMB consent (0.1.28; needed on every board but the 7 Pro and the
   # 9a, the runner's AUTO_START list): only an upgrade from an older
   # version (which started the stack without asking) carries it over, so a consent removed
   # later is never given back by another upgrade. The only evidence that
@@ -27,7 +27,7 @@ post_upgrade() {
   # written and root gives consent by hand.
   local st=/var/lib/omamobile-fp fp_paths
   fp_paths=$(/usr/lib/omamobile-fp/omamobile-fp-chroot paths 2>/dev/null || true)
-  if [[ -n ${2:-} ]] && (( $(vercmp "$2" 0.1.24) < 0 )) && [[ ! -e $st/rpmb-consent && ! -L $st/rpmb-consent ]] &&
+  if [[ -n ${2:-} ]] && (( $(vercmp "$2" 0.1.28) < 0 )) && [[ ! -e $st/rpmb-consent && ! -L $st/rpmb-consent ]] &&
      [[ -n $(find "$st/data/vendor/ss" -maxdepth 1 -type f -size +0 -print -quit 2>/dev/null) ]]; then
     (umask 077; echo "$(date -Is) consent carried over by the upgrade from $2: storageproxyd had already run here" > "$st/rpmb-consent.tmp" &&
       mv -f "$st/rpmb-consent.tmp" "$st/rpmb-consent")
