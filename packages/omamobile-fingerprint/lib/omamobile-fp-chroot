@@ -42,7 +42,7 @@
 #     BOARD below: the 7 Pro and the 9a) start on their own; every other board, and any board the
 #     runner doesn't know, starts nothing until root has said yes once with
 #     `/usr/lib/omamobile-fp/omamobile-fp-ctl consent --i-understand-rpmb-is-permanent`, which
-#     writes $STATE/rpmb-consent (an upgrade from before 0.1.23 where
+#     writes $STATE/rpmb-consent (an upgrade from before 0.1.28 where
 #     storageproxyd already ran writes it too: omamobile-fingerprint.install)
 #     (off-reason no-consent; start then exits 0 before loading anything,
 #     so the unit isn't failed at every boot, and preflight checks again);

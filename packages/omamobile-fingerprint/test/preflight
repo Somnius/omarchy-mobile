@@ -351,7 +351,7 @@ grep -c '^20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]T' "$S/rpmb-consent" >/dev/null || f
 [[ $(stat -c %a "$S/rpmb-consent") == 600 ]] || fail "the consent file is private"
 pf || { cat "$t/out"; fail "with consent, preflight passes"; }
 [[ -e $marker ]] || fail "with consent, the marker is set"
-# the upgrade: carried over only from before 0.1.23 and only with evidence
+# the upgrade: carried over only from before 0.1.28 and only with evidence
 # that storageproxyd ran
 # (the runner stubbed: its paths say auto_start=$AUTO, 0 by default)
 up() { sed -e "s|/usr/lib/omamobile-fp/omamobile-fp-chroot|$t/p/stub/fp-chroot|g" \
@@ -359,7 +359,7 @@ up() { sed -e "s|/usr/lib/omamobile-fp/omamobile-fp-chroot|$t/p/stub/fp-chroot|g
   mkdir -p "$t/p/stub"; printf '#!/bin/bash\nexit 1\n' > "$t/p/stub/pgrep"; printf '#!/bin/bash\nexit 0\n' > "$t/p/stub/systemctl"
   printf '#!/bin/bash\n[[ $1 == paths ]] && printf "device=%%s\\nauto_start=%%s\\n" %s %s\n' "${DEV:-husky}" "${AUTO:-0}" > "$t/p/stub/fp-chroot"
   chmod +x "$t/p/stub/pgrep" "$t/p/stub/systemctl" "$t/p/stub/fp-chroot"
-  ( PATH=$t/p/stub:$PATH; source "$t/scriptlet"; post_upgrade 0.1.23-1 "${1:-0.1.21-1}" ) > "$t/up"; }
+  ( PATH=$t/p/stub:$PATH; source "$t/scriptlet"; post_upgrade 0.1.28-1 "${1:-0.1.21-1}" ) > "$t/up"; }
 phone; rm -f "$S/rpmb-consent"; up
 [[ ! -e $S/rpmb-consent ]] || fail "post_upgrade: no consent without evidence"
 grep -c 'waits for RPMB consent' "$t/up" >/dev/null || fail "post_upgrade: a board off the list is told it waits for consent"
@@ -373,9 +373,9 @@ echo "abc persist-ss/0" > "$S/provenance"; up
 [[ ! -e $S/rpmb-consent ]] || fail "post_upgrade: a provenance alone is no evidence (written before the proxy)"
 mkdir -p "$S/data/vendor/ss"; : > "$S/data/vendor/ss/0"; up
 [[ ! -e $S/rpmb-consent ]] || fail "post_upgrade: an empty store file is no evidence"
-echo x > "$S/data/vendor/ss/0"; up 0.1.23-1
-[[ ! -e $S/rpmb-consent ]] || fail "post_upgrade from 0.1.23: never re-grants a removed consent"
-up 0.1.24-1
+echo x > "$S/data/vendor/ss/0"; up 0.1.28-1
+[[ ! -e $S/rpmb-consent ]] || fail "post_upgrade from 0.1.28: never re-grants a removed consent"
+up 0.1.29-1
 [[ ! -e $S/rpmb-consent ]] || fail "post_upgrade from a newer version: never re-grants"
 ln -s /nonexistent "$S/rpmb-consent"; up
 [[ -L $S/rpmb-consent ]] || fail "post_upgrade leaves a symlinked consent path alone"
