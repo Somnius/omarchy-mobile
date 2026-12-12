@@ -113,17 +113,32 @@ unload_modules() {
   done || true
 }
 
+# True when NAME is a real capture source (listed, not a sink monitor).
+# Without a microphone PipeWire answers get-default-source with the
+# placeholder "@DEFAULT_SOURCE@", and wf-recorder aborts on it.
+real_source() {
+  [[ -n $1 && $1 != *.monitor ]] || return 1
+  { pactl list short sources 2>/dev/null || true; } | N=$1 awk -F'\t' '$2 "" == ENVIRON["N"] "" {f = 1} END {exit !f}'
+}
+
+# True when NAME is a listed sink. Without one PipeWire answers
+# get-default-sink with the placeholder "@DEFAULT_SINK@".
+real_sink() {
+  [[ -n $1 ]] || return 1
+  { pactl list short sinks 2>/dev/null || true; } | N=$1 awk -F'\t' '$2 "" == ENVIRON["N"] "" {f = 1} END {exit !f}'
+}
+
 # Prints the wf-recorder audio device for a mode, or nothing for none.
 audio_device() {
   local sink source m
   case $1 in
     none) return 0 ;;
-    mic) source=$(pactl get-default-source 2>/dev/null) && [[ -n $source ]] && echo "$source" ;;
-    system) sink=$(pactl get-default-sink 2>/dev/null) && [[ -n $sink ]] && echo "$sink.monitor" ;;
+    mic) source=$(pactl get-default-source 2>/dev/null) && real_source "$source" && echo "$source" ;;
+    system) sink=$(pactl get-default-sink 2>/dev/null) && real_sink "$sink" && echo "$sink.monitor" ;;
     both)
       sink=$(pactl get-default-sink 2>/dev/null) || sink=""
       source=$(pactl get-default-source 2>/dev/null) || source=""
-      [[ -n $sink && -n $source ]] || return 1
+      real_sink "$sink" && real_source "$source" || return 1
       m=$(pactl load-module module-null-sink sink_name=omamobile_screenrec \
         sink_properties=device.description=omamobile_screenrec 2>/dev/null) || return 1
       echo "$m" >"$modfile"
@@ -314,6 +329,19 @@ start() {
     -p "x264-params=colorprim=bt709:transfer=bt709:colormatrix=bt709:range=pc:threads=$threads")
 
   local dev sound=() what="no sound"
+  # both needs a microphone and a sink: with only one, record that one.
+  if [[ $audio == both ]]; then
+    local have_mic=0 have_sink=0
+    real_source "$(pactl get-default-source 2>/dev/null || true)" && have_mic=1
+    real_sink "$(pactl get-default-sink 2>/dev/null || true)" && have_sink=1
+    if ((have_sink && !have_mic)); then
+      notify "Screen recording: no microphone" "Recording the phone's sound only."
+      audio=system
+    elif ((have_mic && !have_sink)); then
+      notify "Screen recording: no phone sound" "Recording the microphone only."
+      audio=mic
+    fi
+  fi
   if ! dev=$(audio_device "$audio"); then
     notify "Screen recording: sound unavailable" "Recording without sound."
     audio=none dev=""
@@ -337,7 +365,7 @@ start() {
   sleep 1
   if ! running; then
     unload_modules
-    rm -f "$pidfile" "$startedfile"
+    rm -f "$pidfile" "$startedfile" "$file"
     notify "Screen recording failed to start" "$(tail -1 "$state/log" 2>/dev/null || true)"
     exit 1
   fi

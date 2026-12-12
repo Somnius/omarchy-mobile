@@ -34,6 +34,8 @@ import os, signal, sys, time
 a = sys.argv[1:]
 open(os.environ["T"] + "/wf-args", "w").write("\n".join(a) + "\n")
 f = a[a.index("-f") + 1]
+if os.path.exists(os.environ["T"] + "/wf-fail"):
+    open(f, "w").write("x"); sys.exit(134)
 def done(*_):
     open(f, "w").write("video"); sys.exit(0)
 signal.signal(signal.SIGINT, done); signal.signal(signal.SIGTERM, done)
@@ -43,11 +45,14 @@ cat >"$t/bin/pactl" <<'EOF'
 #!/bin/bash
 echo "$*" >>"$T/pactl"
 case $1 in
-  get-default-sink) echo speaker ;;
-  get-default-source) echo mic0 ;;
+  get-default-sink) if [[ -f $T/no-sink ]]; then echo @DEFAULT_SINK@; else echo speaker; fi ;;
+  get-default-source) if [[ -f $T/no-mic ]]; then echo @DEFAULT_SOURCE@; elif [[ -f $T/src-monitor ]]; then echo speaker.monitor; else echo mic0; fi ;;
   load-module) n=$(( $(cat "$T/modn" 2>/dev/null || echo 40) + 1 )); echo $n >"$T/modn"; echo "$n $*" >>"$T/mods"; echo $n ;;
   unload-module) sed -i "/^$2 /d" "$T/mods" 2>/dev/null; true ;;
-  list) [[ -f $T/mods ]] && awk '{print $1"\t"$4"\t"$5}' "$T/mods"; true ;;
+  list) if [[ $3 == sources ]]; then
+          [[ -f $T/no-mic ]] || printf '1\tmic0\tPipeWire\n'; printf '2\tspeaker.monitor\tPipeWire\n'
+        elif [[ $3 == sinks ]]; then [[ -f $T/no-sink ]] || printf '1\tspeaker\tPipeWire\n'
+        else [[ -f $T/mods ]] && awk '{print $1"\t"$4"\t"$5}' "$T/mods"; fi; true ;;
 esac
 EOF
 cat >"$t/bin/hyprctl" <<'EOF'
@@ -112,6 +117,46 @@ grep -q "source=speaker.monitor sink=omamobile_screenrec" "$t/mods" && grep -q "
 "$rec" stop; wait_stopped
 [[ -s $t/mods ]] && fail "both: modules unloaded after stop"
 pass "audio modes none/both/system/mic and the older form"
+
+# No microphone: PipeWire's default source is a placeholder that is not in
+# the source list. mic and both fall back to no sound instead of handing
+# wf-recorder a device it aborts on.
+touch "$t/no-mic"
+"$rec" start --audio mic; ! grep -q -- "--audio" "$t/wf-args" || fail "no mic: mic mode must record without sound"
+grep -q "sound unavailable" "$t/notes" || fail "no mic: says sound is unavailable"; reset
+"$rec" start --audio both; arg "--audio=speaker.monitor" || fail "no mic: both falls back to the phone's sound"
+grep -q "no microphone" "$t/notes" || fail "no mic: both says the mic is missing"
+[[ ! -s $t/mods ]] || fail "no mic: both loaded mixing modules"; reset
+rm -f "$t/no-mic"
+pass "no microphone: mic records without sound, both records the phone's sound"
+
+# No sink either (the phone's sound card is gone): system and both record
+# without sound instead of handing wf-recorder "@DEFAULT_SINK@.monitor".
+touch "$t/no-mic" "$t/no-sink"
+"$rec" start --audio system; ! grep -q -- "--audio" "$t/wf-args" || fail "no sink: system must record without sound"; reset
+"$rec" start --audio both; ! grep -q -- "--audio" "$t/wf-args" || fail "no sink: both must record without sound"
+[[ ! -s $t/mods ]] || fail "no sink: both loaded mixing modules"
+grep -q "sound unavailable" "$t/notes" && ! grep -q "no microphone" "$t/notes" || fail "no sound card: one notice, not two"; reset
+rm -f "$t/no-mic"
+"$rec" start --audio mic; arg "--audio=mic0" || fail "no sink: mic still records the mic"; reset
+"$rec" start --audio both; arg "--audio=mic0" || fail "no sink: both falls back to the mic"
+grep -q "no phone sound" "$t/notes" || fail "no sink: both says the phone's sound is missing"; reset
+rm -f "$t/no-sink"
+pass "no sound card: system silent, both falls back to what is there, one notice"
+
+# A sink monitor as the default source is not a microphone.
+touch "$t/src-monitor"
+"$rec" start --audio mic; ! grep -q -- "--audio" "$t/wf-args" || fail "monitor source: mic must record without sound"; reset
+rm -f "$t/src-monitor"
+pass "a monitor is not taken as the microphone"
+
+# wf-recorder dies at once: no leftover file, the failure is said.
+touch "$t/wf-fail"
+"$rec" start --audio none && fail "failed start must exit non-zero"
+compgen -G "$t/videos/*.mp4" >/dev/null && fail "failed start left its file"
+grep -q "failed to start" "$t/notes" || fail "failed start is notified"
+rm -f "$t/wf-fail"; reset
+pass "failed start removes its file"
 reset
 
 # --- crash in both mode: the supervisor unloads at once
