@@ -79,7 +79,10 @@ arg() { grep -qxF -- "$1" "$t/wf-args"; }
 wait_stopped() { local i; for i in $(seq 1 100); do [[ ! -e $t/run/omamobile-screenrecord/supervisor ]] && return 0; sleep 0.1; done; return 1; }
 # The supervisor removes its file before it notifies, so wait for the line itself.
 wait_note() { local i; for i in $(seq 1 100); do grep -q -- "$1" "$t/notes" 2>/dev/null && return 0; sleep 0.1; done; return 1; }
-reset() { "$rec" stop >/dev/null 2>&1 || true; wait_stopped || true; rm -f "$t"/{wf-args,pactl,mods,notes,inhibit,dpms-off,pick,pick-wait} "$t/videos"/*; }
+# Let the last supervisor exit (its note sent) before clearing, so a late
+# note never leaks into the next section.
+drain() { local i; for i in $(seq 1 50); do pgrep -f "omamobile-screenrecord supervise" >/dev/null || return 0; sleep 0.1; done; return 1; }
+reset() { "$rec" stop >/dev/null 2>&1 || true; wait_stopped || true; drain || true; rm -f "$t"/{wf-args,pactl,mods,notes,inhibit,dpms-off,pick,pick-wait} "$t/videos"/*; }
 
 # --- full screen, no sound
 "$rec" start --audio none --area full
@@ -213,7 +216,7 @@ export OMAMOBILE_RECORD_HEAT_START=59 OMAMOBILE_RECORD_HEAT_STOP=60
 temps 60000 40000
 rc=0; "$rec" start --audio none || rc=$?
 [[ $rc == 3 ]] || fail "refuses at 60 C (rc $rc)"
-grep -q "warm" "$t/notes" || fail "warm notification"
+wait_note "warm" || fail "warm notification"
 [[ $("$rec" status) == off ]] || fail "nothing started when warm"
 temps 59000 40000
 "$rec" start --audio none; [[ $("$rec" status) == on ]] || fail "starts at 59 C"
