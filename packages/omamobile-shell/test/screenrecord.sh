@@ -81,8 +81,8 @@ wait_stopped() { local i; for i in $(seq 1 100); do [[ ! -e $t/run/omamobile-scr
 wait_note() { local i; for i in $(seq 1 100); do grep -q -- "$1" "$t/notes" 2>/dev/null && return 0; sleep 0.1; done; return 1; }
 # Let the last supervisor exit (its note sent) before clearing, so a late
 # note never leaks into the next section.
-drain() { local i; for i in $(seq 1 50); do pgrep -f "omamobile-screenrecord supervise" >/dev/null || return 0; sleep 0.1; done; return 1; }
-reset() { "$rec" stop >/dev/null 2>&1 || true; wait_stopped || true; drain || true; rm -f "$t"/{wf-args,pactl,mods,notes,inhibit,dpms-off,pick,pick-wait} "$t/videos"/*; }
+drain() { local i; for i in $(seq 1 50); do pgrep -f -- "$rec supervise" >/dev/null || return 0; sleep 0.1; done; return 1; }
+reset() { "$rec" stop >/dev/null 2>&1 || true; wait_stopped || true; drain || echo "# drain: supervisor still running after 5 s" >&2; rm -f "$t"/{wf-args,pactl,mods,notes,inhibit,dpms-off,pick,pick-wait} "$t/videos"/*; }
 
 # --- full screen, no sound
 "$rec" start --audio none --area full
