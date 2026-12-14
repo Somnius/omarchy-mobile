@@ -150,3 +150,15 @@ Ask the human before any flash, reboot, or container/virtualization bring-up ste
 1. Should `omamobile`'s `linux-omamobile` config enable `CONFIG_NETFILTER_XTABLES_LEGACY=y` alongside `CONFIG_NF_TABLES=y`/`m` or patch `waydroid-net.sh` to use pure `nftables`?
 2. Can `mesa` Lavapipe (`lvp_icd.aarch64.json`) + Zink or native Android SwiftShader (`libGLES*_swiftshader.so`) deliver usable Waydroid UI responsiveness on `kodiak`'s 7-core ARMv9 CPU while Imagination DXT (`70.3.2448.1042`) lacks an open upstream `powervr` driver?
 3. Does `kodiak`'s ABL hand off Linux at EL2 (allowing mainline KVM / pKVM once `CONFIG_KVM=y` is enabled) or drop to EL1 behind Android hypervisor firmware?
+
+## Mainline 7.3 hardware findings (2026-12-10)
+
+Evidence labels: `[V]` = measured on the phone, `[C]` = compiled or tested offline only, `[U]` = unknown or not yet measured. `M/` = mainline `7.3.0-rc6-omamobile-kodiak-slotb` (a `linux-omamobile` build) booted on Slot B only, RAM-backed rootfs, all UFS LUNs kept `ro=1`; Slot A, `userdata` and the calibration partitions were never written.
+
+- `[V]` **Kernel and userspace readiness audit on M/:** read-only inspection on `7.3.0-rc6` confirmed built-in `CONFIG_ANDROID_BINDERFS=y`, `CONFIG_MEMFD_CREATE=y` (`memfd_create` tested), `CONFIG_PSI=y`, `CONFIG_NF_TABLES=y`, namespaces/cgroups, and modular `CONFIG_FUSE_FS` / `CONFIG_IP_NF_IPTABLES` / `CONFIG_IP6_NF_IPTABLES`, while userspace carries `nft`, `iptables`, `libEGL`/`libGLESv2`, and `swrast_dri.so` (with `/dev/dri/renderD128` absent and `/dev/binderfs` not yet mounted).
+- `[U]` `waydroid` / `lxc` container startup, Android app runtime behavior, and hardware PowerVR GPU acceleration remain `[U]` on `M/`.
+
+### Mainline 7.3 follow-up (2026-12-13)
+
+- `[V]` **Opt-in Waydroid `arm64_only VANILLA` runtime on `M/`:** with `/dev/binderfs` mounted, `CONFIG_IP_ADVANCED_ROUTER=y` plus `15` netfilter, bridge, policy-routing, and FUSE modules loaded, `ro.hardware.gralloc=default` + `ro.hardware.egl=swiftshader` (software rendering with `/dev/dri/renderD128` absent), and bounded host DNS preflight (`derekross/omamobile#1383`), an unprivileged LXC Waydroid container reached `sys.boot_completed=1` in `70 s` (`0` tombstones, `eth0` `192.168.240.112/24` HTTPS `200` egress) and rendered `com.android.settings` on the `1344x2992@60Hz` OLED panel before clean unmount and teardown.
+- `[U]` Hardware PowerVR DXT (`70.3.2448.1042`) Vulkan/EGL acceleration, an upstream `omamobile-waydroid-check` software-EGL path when `/dev/dri/renderD128` is absent, and Android audio/camera/app parity remain `[U]`.
