@@ -29,12 +29,16 @@ install -Dm644 vendor/systemd/system/omamobile-bt-addr@.service \
   "$destination/usr/lib/systemd/system/omamobile-bt-addr@.service"
 install -Dm644 vendor/udev/rules.d/80-omamobile-bt-addr.rules \
   "$destination/usr/lib/udev/rules.d/80-omamobile-bt-addr.rules"
+install -Dm644 vendor/udev/rules.d/72-omamobile-feedbackd.rules \
+  "$destination/usr/lib/udev/rules.d/72-omamobile-feedbackd.rules"
 install -Dm644 vendor/systemd/network/20-usb-gadget.network \
   "$destination/usr/lib/systemd/network/20-usb-gadget.network"
 install -Dm644 vendor/systemd/logind.conf.d/10-omamobile-power-key.conf \
   "$destination/usr/lib/systemd/logind.conf.d/10-omamobile-power-key.conf"
 install -Dm644 vendor/systemd/sleep.conf.d/10-omamobile.conf \
   "$destination/usr/lib/systemd/sleep.conf.d/10-omamobile.conf"
+install -Dm644 vendor/tmpfiles.d/omamobile-lynx-sleep.conf \
+  "$destination/usr/lib/tmpfiles.d/omamobile-lynx-sleep.conf"
 install -Dm644 vendor/NetworkManager/conf.d/10-omamobile-usb.conf \
   "$destination/usr/lib/NetworkManager/conf.d/10-omamobile-usb.conf"
 for conf in omamobile-display.conf omamobile-max77759.conf omamobile-charger.conf; do
@@ -46,6 +50,8 @@ install -Dm644 vendor/systemd/system/omamobile-lynx-display.service \
   "$destination/usr/lib/systemd/system/omamobile-lynx-display.service"
 ln -sfn ../omamobile-lynx-display.service \
   "$destination/usr/lib/systemd/system/multi-user.target.wants/omamobile-lynx-display.service"
+install -Dm644 vendor/shell-env.d/70-lynx.conf \
+  "$destination/usr/lib/omamobile/shell-env.d/70-lynx.conf"
 install -Dm644 device.conf \
   "$destination/usr/share/omamobile/device.conf"
 install -Dm644 etc/omamobile-mirrorlist \
