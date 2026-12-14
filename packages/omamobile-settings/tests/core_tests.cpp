@@ -213,6 +213,7 @@ private slots:
         QVERIFY(page->property("keyboardAwake").toBool());
         QVERIFY(page->property("keyboard").toBool());
         QVERIFY(page->property("lockError").toString().isEmpty());
+    }
     void batteryPageSwitchAndSliderSendTheLimit() {
         ActionRunner runner;
         runner.setBackendDir(stubs("rec"));
