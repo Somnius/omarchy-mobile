@@ -214,6 +214,7 @@ private slots:
         QVERIFY(backend.navigate("haptics"));
         QTRY_VERIFY(window->findChild<QObject *>("hapticsTryField"));
         QCOMPARE(window->findChild<QObject *>("hapticsTryField")->property("text").toString(), QString());
+    }
     void batteryPageSwitchAndSliderSendTheLimit() {
         ActionRunner runner;
         runner.setBackendDir(stubs("rec"));
