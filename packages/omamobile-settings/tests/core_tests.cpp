@@ -242,6 +242,7 @@ private slots:
         QTRY_COMPARE(spy.count(), 1);
         QCOMPARE(spy.at(0).at(1).toMap().value("path").toString(), QString("/usr/bin:/bin:/usr/share/omarchy/bin"));
         QVERIFY(!QFile::exists(marker));
+    }
     void batteryPageSwitchAndSliderSendTheLimit() {
         ActionRunner runner;
         runner.setBackendDir(stubs("rec"));
