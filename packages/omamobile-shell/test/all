@@ -939,10 +939,15 @@ awk '/^DRIVERS=="s5p-mfc\*", GOTO/{g=NR} /^TAG-="uaccess"/{t=NR} END{exit !(g &&
 if command -v udevadm >/dev/null; then udevadm verify --no-style udev/72-omamobile-privacy.rules >/dev/null || fail "udevadm verify: the privacy rule"; fi
 grep -c 'YES' polkit/50-omamobile-privacy.rules >/dev/null && fail "the privacy rule never lets a root action through without the PIN"
 grep -c 'polkit.Result.AUTH_ADMIN_KEEP' polkit/50-omamobile-privacy.rules >/dev/null || fail "the privacy rule asks for the PIN"
+re=$(sed -n 's|^ *\(/\^omamobile-privacy@.*\$/\)\.test(action.lookup("unit")) &&$|\1|p' polkit/50-omamobile-privacy.rules); re=${re#/}; re=${re%/}
+for u in omamobile-privacy@{nfc,mic,camera}-{off,on}.service; do [[ $u =~ $re ]] || fail "the PIN rule covers $u (off asks as on does)"; done
+for u in omamobile-privacy@nfc-offx.service omamobile-privacy@gps-off.service xomamobile-privacy@nfc-off.service; do [[ $u =~ $re ]] && fail "the PIN rule matches only the six privacy units, not $u"; done
+grep -c '"rfkill", enabled ? "block" : "unblock", "nfc"' plugins/omamobile.quicksettings/QuickSettings.qml >/dev/null && fail "the NFC tile never switches rfkill itself (that would skip the PIN)"
 grep -c '"timeout", "122", "systemctl", "start", "omamobile-privacy@nfc-" + (enabled ? "off" : "on") + ".service"' plugins/omamobile.quicksettings/QuickSettings.qml >/dev/null || fail "the NFC tile switches through the privacy units"
 grep -c '"timeout", "122", "systemctl", "start", "omamobile-privacy@" + kind + "-" + (on ? "on" : "off") + ".service"' plugins/omamobile.quicksettings/QuickSettings.qml >/dev/null || fail "the microphone and camera tiles switch through the privacy units"
 grep -c '"mic": mic, "camera": camera' plugins/omamobile.quicksettings/QuickSettings.qml >/dev/null || fail "the camera tile has a backend"
 grep -cF 'folder: "file:///var/lib/omamobile/privacy"' plugins/omamobile.bar/Bar.qml >/dev/null || fail "the bar watches the privacy folder (no polling)"
+awk '/^    id: nfc$/,/^  }$/' plugins/omamobile.quicksettings/QuickSettings.qml | awk '/root.dismiss\(\)/{d=NR} /nfcWrite.running = true/{w=NR} END{exit !(d && w && d < w)}' || fail "the NFC tile closes quick settings before the PIN prompt (it would open behind the sheet)"
 pass "NFC, microphone and camera off totally: the helper, the rules, the tiles, the bar and nfc-open"
 grep -c '"omamobile-launch", "empty"' bin/omamobile-widget >/dev/null || fail "the widget agent's terminal gets an empty workspace"
 grep -c '"omamobile-launch", "show-with"' plugins/omamobile.switcher/Switcher.qml >/dev/null || fail "the switcher shows apps together"

@@ -51,8 +51,10 @@ root=${OMAMOBILE_PRIVACY_ROOT:-}
 dir=$root/var/lib/omamobile/privacy
 wpdir=$root/etc/wireplumber/wireplumber.conf.d
 # one switch at a time: an off and an on started together never interleave
-install -d -m 755 "$root/run"
-exec 9> "$root/run/omamobile-privacy.lock"
+# (the lock lives in /run/omamobile, made like the project's other services
+# make it, so /run itself is never touched)
+mkdir -p "$root/run/omamobile"
+exec 9> "$root/run/omamobile/privacy.lock"
 # a switch waiting behind another must not use up its own 60 s unit limit in the queue
 flock -w 15 9 || { echo "not changed: another privacy switch is still running" >&2; exit 1; }
 
