@@ -85,7 +85,7 @@ pf() {
   OMAMOBILE_FP_DEVICE=${DEV:-cheetah} OMAMOBILE_FP_COMPATIBLE=$t/compatible OMAMOBILE_FP_STATE=$t/p/state \
   OMAMOBILE_FP_RUN=$t/p/run/omamobile-fp OMAMOBILE_FP_UIDIR=$t/p/ui \
   OMAMOBILE_FP_SYSBLOCK=$t/p/sys OMAMOBILE_FP_DEVDIR=$t/p/dev OMAMOBILE_FP_MOUNTS=$t/p/mounts OMAMOBILE_FP_FILESYSTEMS=$t/p/filesystems \
-    "$RUNNER" preflight > "$t/out" 2>&1
+    "$RUNNER" ${PFCMD:-preflight} > "$t/out" 2>&1
 }
 # A reboot: a new boot id, /run emptied, and the stack reached "running"
 # (which clears the pending marker)
@@ -522,12 +522,61 @@ f2fs_clean "check"
 [[ $(sha256sum < "$t/p/dev/sda8") == "$tp" ]] || fail "husky: trusty_persist unchanged"
 pass "husky f2fs persist: one copy per start, recovery on the copy only, persist never attached"
 
-# husky's guard (cheetah's rule): a tdp.img written by Linux, a changed
-# trusty_persist (stock ran) or a missing tdp.img is refused
+# husky: tdp.img written by our own run is recorded at stop or adopted
+# after an unclean one; written while no run had it, it is refused
+scribble() { head -c 4096 /dev/urandom | dd of="$S/tdp.img" conv=notrunc status=none; }
+rec() { awk -v n="$1" '$2 == n {print $1}' "$S/provenance"; }
+tprec=$(rec trusty_persist)
+[[ ! -e $S/tdp-in-use ]] || fail "husky: preflight alone sets no in-use mark (only the start, before the proxy)"
+grep -B1 -A0 'spawn storageproxyd' "$RUNNER" | grep -c mark_tdp_inuse >/dev/null || fail "husky: the mark is set right before storageproxyd"
+DEV=husky PFCMD=tdp-mark pf; [[ $(cut -d' ' -f1 "$S/tdp-in-use") == "$(cat "$t/p/boot_id")" ]] || fail "husky: the mark carries the boot id"
+scribble; DEV=husky PFCMD=tdp-stop-record pf || { cat "$t/out"; fail "husky: stop records tdp.img"; }
+[[ $(rec tdp.img) == "$(sha256sum < "$S/tdp.img" | cut -d' ' -f1)" && $(rec trusty_persist) == "$tprec" && ! -e $S/tdp-in-use ]] ||
+  fail "husky: stop records tdp.img only and drops the mark"
+[[ $(stat -c %a "$S/provenance") == 600 ]] || fail "husky: the record stays private"
+newboot; DEV=husky pf || { cat "$t/out"; fail "husky: tdp.img changed by our own run starts"; }
+f2fs_clean "own run"
+DEV=husky PFCMD=tdp-mark pf; scribble
+# a stale mark never covers a changed trusty_persist
+cp "$t/p/dev/sda8" "$t/sda8.keep"; chmod 0644 "$t/p/dev/sda8"; printf 'z' | dd of="$t/p/dev/sda8" bs=1 seek=9 conv=notrunc status=none
+cp "$S/provenance" "$t/prov.keep"
+newboot; DEV=husky pf && fail "husky: a stale mark with a changed trusty_persist is refused"
+cmp -s "$S/provenance" "$t/prov.keep" && [[ -e $S/tdp-in-use ]] || fail "husky: that refusal leaves record and mark"
+cp "$t/sda8.keep" "$t/p/dev/sda8"; chmod 0444 "$t/p/dev/sda8"
+f2fs_clean "stale mark, changed trusty_persist"
+newboot; DEV=husky pf || { cat "$t/out"; fail "husky: a run that never stopped cleanly is adopted"; }
+grep -c 'never stopped cleanly' "$t/out" >/dev/null || fail "husky: says it adopted an unclean run"
+[[ $(rec tdp.img) == "$(sha256sum < "$S/tdp.img" | cut -d' ' -f1)" && $(rec trusty_persist) == "$tprec" ]] || fail "husky: the unclean run recorded"
+[[ ! -e $S/tdp-in-use ]] || fail "husky: adopting an unclean run drops its mark (a later outside change can't ride on it)"
+f2fs_clean "unclean run"
+DEV=husky PFCMD=tdp-stop-record pf || fail "husky: a clean stop with nothing new"
+grep -c 'mfg_data.img$' "$S/provenance" >/dev/null || fail "husky: the record keeps its other lines"
+awk '/^stop\(\) \{/{f=1} f&&/stop_children 50 storageproxyd/{a=NR} f&&/tdp_stop_record/&&!b{b=NR} f&&/^}/{exit} END{exit !(a && b && a < b)}' "$RUNNER" ||
+  fail "husky: stop records tdp.img after storageproxyd is stopped"
+pass "husky guard: tdp.img changed by our own run (clean stop or not) starts"
 cp "$S/tdp.img" "$t/tdp.orig"
-newboot; head -c 4096 /dev/urandom | dd of="$S/tdp.img" conv=notrunc status=none
+newboot; scribble
 DEV=husky pf && fail "husky: a tdp.img written by Linux is refused"
 grep -c 'tdp.img changed since the record' "$t/out" >/dev/null || { cat "$t/out"; fail "husky: says tdp.img changed"; }
+[[ ! -e $S/tdp-in-use ]] || fail "husky: no in-use mark after a refusal"
+f2fs_clean "refused tdp.img"
+# adopt-tdp, a root-only override by hand (meant for a phone from before the in-use mark; not limited to once): only with the
+# flag, only while trusty_persist matches
+DEV=husky PFCMD=adopt-tdp pf && fail "husky: adopt-tdp needs its flag"
+mkdir -p "$t/p/run/omamobile-fp"; : > "$marker"
+DEV=husky PFCMD="adopt-tdp --linux-wrote-it" pf && fail "husky: adopt-tdp refused after a run this boot"
+rm -f "$marker"
+DEV=tegu PFCMD="adopt-tdp --linux-wrote-it" pf && fail "adopt-tdp is husky only"
+rm -f "$t/sda8.keep"; cp "$t/p/dev/sda8" "$t/sda8.keep"; chmod 0644 "$t/p/dev/sda8"; printf 'y' | dd of="$t/p/dev/sda8" bs=1 seek=7 conv=notrunc status=none
+DEV=husky PFCMD="adopt-tdp --linux-wrote-it" pf && fail "husky: adopt-tdp refuses a changed trusty_persist"
+cp "$t/sda8.keep" "$t/p/dev/sda8"; chmod 0444 "$t/p/dev/sda8"
+DEV=husky PFCMD="adopt-tdp --linux-wrote-it" pf || { cat "$t/out"; fail "husky: adopt-tdp adopts"; }
+[[ $(rec tdp.img) == "$(sha256sum < "$S/tdp.img" | cut -d' ' -f1)" && $(rec trusty_persist) == "$tprec" ]] || fail "husky: adopt records tdp.img only"
+newboot; DEV=husky pf || { cat "$t/out"; fail "husky: starts after adopt-tdp"; }
+f2fs_clean "adopted"
+cp "$S/tdp.img" "$t/tdp.orig"
+newboot; scribble
+DEV=husky pf && fail "husky: a tdp.img written outside our runs is refused (again)"
 [[ ! -e $marker ]] || fail "husky: no marker after the tdp.img refusal"
 f2fs_clean "changed tdp.img"
 cp "$t/tdp.orig" "$S/tdp.img"

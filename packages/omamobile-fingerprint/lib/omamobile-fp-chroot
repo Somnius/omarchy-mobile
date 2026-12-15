@@ -54,8 +54,9 @@
 #   - husky: TDP is the partition trusty_persist (persist:/ss/0 must be
 #     stock's link to it); tdp.img is a read-only dd of it, served as a loop
 #     device. Its guard refuses when the partition no longer matches the
-#     record (stock wrote it) or tdp.img no longer does (Linux wrote it),
-#     as cheetah's;
+#     record (stock wrote it) or tdp.img changed with no run of ours in
+#     between (its own runs' writes are recorded at stop or adopted at the
+#     next start);
 #   - the TDP guard: no storageproxyd without the TDP copy (an empty TDP
 #     against stock's RPMB anchor could break stock's persistent store for
 #     good), and none once the copy, or persist:/ss/0 itself, no longer
@@ -218,6 +219,12 @@ PENDING=$STATE/start-pending
 # Set once storageproxyd may have started this boot; /run goes with the
 # reboot, which is exactly when Trusty's state does.
 MARKER=$RUN/storageproxyd-started
+# husky: set (with the boot id) right before storageproxyd starts, cleared
+# by a clean stop (after recording tdp.img's hash) or by the next start's
+# guard. A changed tdp.img is adopted only while it is there: the change
+# came after one of our runs started the proxy. It can't tell that the
+# proxy itself wrote it (tdp_guard_part).
+TDP_INUSE=$STATE/tdp-in-use
 ROOT=$RUN/root
 NSPID=$RUN/ns.pid
 
@@ -303,6 +310,12 @@ stop() {
   stop_children 100 bridge fingerprint
   stop_children 50 gatekeeper keymint
   stop_children 50 storageproxyd
+  # tdp.img's record follows Linux's writes, only once the proxy is gone
+  if [[ -z ${PIDS[storageproxyd]:-} ]] || ! alive "${PIDS[storageproxyd]}"; then
+    tdp_stop_record
+  else
+    say "storageproxyd still running: tdp.img not recorded (the next start adopts it)"
+  fi
   kill -TERM 0 2>/dev/null || true
   exit "$code"
 }
@@ -707,8 +720,11 @@ provision_part() {
 
 # husky's guard. tdp.img: it must be there (a regular file, not tegu's
 # persist-ss/0 fallback) and, as cheetah's copy, still match its recorded
-# hash: once Linux wrote TDP, stock's trusty_persist no longer matches the
-# RPMB anchor both share (F19), so a changed tdp.img refuses the start.
+# hash, except for Linux's own writes: unlike cheetah (which refuses any
+# change to its copy), husky's runs do write tdp.img, so stop() records its
+# new hash once storageproxyd is gone, and a run that never stopped cleanly
+# leaves $TDP_INUSE, whose change the next start adopts. A change with no
+# run of ours in between refuses the start. tdp.img is never copied again.
 # tegu's guard (MAP_STORES) is unchanged: it doesn't hash tdp.img.
 # trusty_persist: cheetah's "persist:/ss/0 changed" check moved onto the
 # partition. A fresh read-only sha256 (sha256sum opens the PARTNAME node
@@ -723,8 +739,16 @@ tdp_guard_part() {
   [[ -n $want ]] || die "$PROVENANCE has no tdp.img line"
   [[ -n $(recorded trusty_persist) ]] || die "$PROVENANCE has no trusty_persist line"
   got=$(sha "$STATE/tdp.img")
-  [[ $got == "$want" ]] ||
-    refuse "$STATE/tdp.img changed since the record (sha256 ${got:0:16}, recorded ${want:0:16}): Linux wrote TDP, so stock's trusty_persist no longer matches the shared RPMB anchor. Refusing to start: ask (FINGERPRINT-PLAN F19)"
+  local adopt=
+  if [[ $got != "$want" ]]; then
+    # Changed by our own last run that never reached a clean stop (a hang,
+    # a forced restart): its in-use mark is still there. Adopted once
+    # trusty_persist is checked below. Without the mark, something else
+    # wrote tdp.img while no run of ours had it: refuse.
+    [[ -f $TDP_INUSE ]] ||
+      refuse "$STATE/tdp.img changed since the record (sha256 ${got:0:16}, recorded ${want:0:16}) and no fingerprint run of ours is marked as having had it open. Refusing to start: ask (FINGERPRINT-PLAN F19)"
+    adopt=$got
+  fi
   p=$(ro_part persist)
   t=$(ro_part trusty_persist)
   check_tdp_link "$p"
@@ -733,11 +757,91 @@ tdp_guard_part() {
   got=$(sha "$DEVDIR/$t") || die "can't read trusty_persist ($t) to check it"
   [[ $got == "$want" ]] ||
     refuse "trusty_persist changed since the copy was made (sha256 ${got:0:16}, recorded ${want:0:16}; did stock Android run?): tdp.img no longer matches what stock has. Refusing to start: ask (FINGERPRINT-PLAN F19)"
+  if [[ -n $adopt ]]; then
+    say "warning: tdp.img changed during the last run ($(cat "$TDP_INUSE" 2>/dev/null)), which never stopped cleanly: recording its hash ${adopt:0:16} as Linux's own writes"
+    record_tdp "$adopt"
+  fi
+  # the mark has done its job (adopted or nothing changed): a start that
+  # stops before the proxy, or a bare preflight, must not leave it for an
+  # outside change to ride on; mark_tdp_inuse sets it again before the proxy
+  if [[ -e $TDP_INUSE ]]; then
+    rm -f "$TDP_INUSE"
+    sync "$STATE"
+  fi
   want=$(recorded mfg_data.img)
   if [[ -n $want && -f $STATE/mfg_data.img && $(sha "$STATE/mfg_data.img") != "$want" ]]; then
     say "warning: $STATE/mfg_data.img differs from its recorded copy (the partition itself is never written)"
   fi
   return 0
+}
+
+# husky: replace only the tdp.img line of the record with $1 (the
+# trusty_persist line, stock's, is never touched). Atomic as provision's
+# record: an empty record beside a tdp.img that differs from trusty_persist
+# would refuse every start after.
+record_tdp() {
+  [[ $1 =~ ^[0-9a-f]{64}$ ]] || die "record_tdp: bad hash"
+  awk -v h="$1" '$2 == "tdp.img" {print h "  tdp.img"; next} {print}' "$PROVENANCE" > "$PROVENANCE.new" ||
+    die "can't write $PROVENANCE.new"
+  chmod 0600 "$PROVENANCE.new"
+  [[ $(awk '$2 == "tdp.img" {print $1}' "$PROVENANCE.new") == "$1" &&
+     $(awk '$2 == "trusty_persist" {print $1}' "$PROVENANCE.new") == "$(recorded trusty_persist)" ]] ||
+    die "the new record is wrong: kept the old one"
+  sync "$PROVENANCE.new"
+  mv "$PROVENANCE.new" "$PROVENANCE"
+  sync "$STATE"
+}
+
+# husky: from here on tdp.img is ours to write. Set in the inner start just
+# before storageproxyd, with stop() armed, so no exit before the proxy
+# leaves it; on disk (entry too) before the proxy can write.
+mark_tdp_inuse() {
+  ((TDP_PART)) || return 0
+  echo "$(cat "$BOOT_ID_FILE" 2>/dev/null || echo unknown) $(date -Is 2>/dev/null || date)" > "$TDP_INUSE"
+  sync "$TDP_INUSE"
+  sync "$STATE"
+}
+
+# husky, at stop, once storageproxyd is gone: Linux's own writes to tdp.img
+# become the record, and the in-use mark goes. The loop device stays
+# attached, so a global sync first pushes its cached blocks into the file.
+tdp_stop_record() {
+  ((TDP_PART)) && [[ -f $TDP_INUSE && -f $STATE/tdp.img ]] || return 0
+  # global sync flushes the loop's blocks into tdp.img's page cache; the
+  # file's own fsync then puts them on disk before the record says so
+  sync
+  sync "$STATE/tdp.img"
+  local got
+  got=$(sha "$STATE/tdp.img") || { say "can't hash tdp.img at stop: the next start adopts it"; return 0; }
+  [[ $got == "$(recorded tdp.img)" ]] || { record_tdp "$got"; say "recorded tdp.img after this run: ${got:0:16}"; }
+  rm -f "$TDP_INUSE"
+  sync "$STATE"
+}
+
+# husky, by root, by hand: a tdp.img that Linux's own runs wrote before
+# the in-use mark existed is adopted as the record, only while
+# trusty_persist still matches its own record. An override, not limited
+# to once: it trusts whoever runs it.
+adopt_tdp() {
+  [[ ${1:-} == --linux-wrote-it ]] ||
+    die "usage: omamobile-fp-chroot adopt-tdp --linux-wrote-it (only if this phone's tdp.img was written by our own fingerprint runs, never by anything else)"
+  ((TDP_PART)) || die "adopt-tdp is for husky's tdp.img only"
+  [[ -s $PROVENANCE && -f $STATE/tdp.img && ! -L $STATE/tdp.img ]] || die "no record or no tdp.img: nothing to adopt"
+  [[ -n $(recorded trusty_persist) ]] || die "$PROVENANCE has no trusty_persist line"
+  [[ ! -e $MARKER ]] || die "fingerprint's storage ran this boot: systemctl mask omamobile-fp, reboot, adopt, then systemctl unmask omamobile-fp"
+  local t p got
+  p=$(ro_part persist)
+  t=$(ro_part trusty_persist)
+  check_tdp_link "$p"
+  [[ -z $F2FS_OUT ]] || rm -rf "$F2FS_OUT"
+  got=$(sha "$DEVDIR/$t") || die "can't read trusty_persist ($t)"
+  [[ $got == "$(recorded trusty_persist)" ]] ||
+    refuse "trusty_persist changed since the copy was made: not adopting tdp.img. Ask (FINGERPRINT-PLAN F19)"
+  got=$(sha "$STATE/tdp.img")
+  say "tdp.img record was $(recorded tdp.img)"
+  record_tdp "$got"
+  rm -f "$TDP_INUSE"
+  say "adopted tdp.img (${got:0:16}) as Linux's own; trusty_persist's record unchanged"
 }
 
 # No storageproxyd without a TDP copy that still matches its recorded hash,
@@ -1084,6 +1188,7 @@ start() {
   # storage is mounted; trusty_apploader blocks until it runs.
   local args
   mapfile -t args < <(proxy_args)
+  mark_tdp_inuse
   spawn storageproxyd vendor /vendor/bin/storageproxyd "${args[@]}"
   wait_prop ro.vendor.trusty.storage.fs_ready 1 60 ||
     die "storageproxyd did not report fs_ready in 60 s"
@@ -1179,6 +1284,10 @@ case ${1:-} in
   run) shift; run "$@" ;;
   # test/preflight only: storageproxyd's arguments for the device
   proxy-args) [[ ${OMAMOBILE_FP_TEST:-} == 1 ]] || exit 2; proxy_args ;;
-  *) echo "usage: omamobile-fp-chroot check | paths | preflight | start [storage|apploader|keys|hal|bridge] | ns CMD... | run CMD..." >&2
+  # test/preflight only: what stop() does for tdp.img after the proxy
+  tdp-stop-record) [[ ${OMAMOBILE_FP_TEST:-} == 1 ]] || exit 2; tdp_stop_record ;;
+  tdp-mark) [[ ${OMAMOBILE_FP_TEST:-} == 1 ]] || exit 2; mark_tdp_inuse ;;
+  adopt-tdp) shift; adopt_tdp "$@" ;;
+  *) echo "usage: omamobile-fp-chroot check | paths | preflight | start [storage|apploader|keys|hal|bridge] | ns CMD... | run CMD... | adopt-tdp --linux-wrote-it" >&2
      exit 2 ;;
 esac
