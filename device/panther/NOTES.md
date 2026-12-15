@@ -51,7 +51,7 @@ fresh orbit predictions (`omamobile-gnss-lto`).
 
 ## 2026-11-15: hardware video, off by default (overlays/mfc.dtso)
 
-How to turn it on: [docs/video.md](../../docs/video.md).
+How to turn it on: [docs/VIDEO.md](../../docs/VIDEO.md).
 
 The MFC v15 (hardware H.264, HEVC, VP8 and VP9 decode and H.264, HEVC
 and VP8 encode, linux-omamobile#250 and #256) is described in the

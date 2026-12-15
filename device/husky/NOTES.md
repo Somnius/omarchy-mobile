@@ -32,6 +32,8 @@ Lef's phone (the Kioxia unit), slot B. The kernel was a local test build, not th
 
 ## 2026-11-24: hardware video, off by default (overlays/mfc.dtso)
 
+How to turn it on: [docs/VIDEO.md](../../docs/VIDEO.md).
+
 The MFC v16.6 (H.264, HEVC and VP9 decode tested, and H.264 encode on an earlier 128 MiB run; Google's tables also name VP8) is described in zuma.dtsi by [linux-omamobile#289](https://github.com/derekross/linux-omamobile/pull/289), disabled, and its memory, a reusable 256 MiB pool below 4 GiB (size and alloc-ranges, no fixed address), in zuma-husky.dts by [linux-omamobile#297](https://github.com/derekross/linux-omamobile/pull/297), also disabled, so 8 Pros without the overlay keep today's memory map. Its System MMU (0x1a470000) and the S2MPU in front of it are not described, so they stay as the bootloader leaves them (we haven't shown whether that is bypass), and Google's closed firmware, parsing whatever video an app hands it, can reach all memory below 4 GiB, the kernel's included: the same reason panther's MFC is off by default. `overlays/mfc.dtso` turns it on for an owner who accepts that. It only switches the pool and the MFC to `okay`.
 
 - Minimum kernel: linux-omamobile's `omamobile` branch with #289 and #297. The MFC (#289) is in kernel-2026.11.24; the pool (#297) isn't in a `kernel-*` release tag yet [V: kernel-2026.11.24's zuma.dtsi has `mfc: video-codec@1a4d0000` and its zuma-husky.dts has no MFC pool], so on kernel-2026.11.24 and older the overlay won't apply. Enable the pool together with the MFC: with the pool disabled, `of_reserved_mem_device_init()` returns 0 and s5p-mfc probes on the default DMA memory with no error [V: drivers/of/of_reserved_mem.c, read only].
