@@ -11,6 +11,7 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -346,6 +347,7 @@ def real_package(t):
         show_logo(t, root45, centred=True)
         about_layout(t, root45, tools=os.path.join(root45, "usr/bin"))
         about_phone_config(t, root45, tools=os.path.join(root45, "usr/bin"))
+        about_fallback_config(t, root45, tools=os.path.join(root45, "usr/bin"))
         # The glance under qmltestrunner, on the family phones run
         lock_glance_run(root45, ex, "real4.5")
         return
@@ -868,7 +870,7 @@ def about_layout(t, root, tools=None):
     # or into a pipe (the measurements).
     with open(os.path.join(stub, "fastfetch"), "w") as f:
         f.write('#!/bin/bash\n[[ -t 1 ]] && to=tty || to=pipe\nprintf "%s:%s\\n" "$to" "$*" >>"$FASTFETCH_LOG"\n'
-                '[[ $* == "--logo none" ]] && { for i in $(seq 27); do printf "%054d\\n" "$i"; done; echo; }\nexit 0\n')
+                '[[ $* == *"--logo none" ]] && { for i in $(seq 27); do printf "%054d\\n" "$i"; done; echo; }\nexit 0\n')
     # No About window to find, so fit_window gives up as it does without Hyprland.
     with open(os.path.join(stub, "hyprctl"), "w") as f:
         f.write("#!/bin/bash\necho '[]'\n")
@@ -932,6 +934,9 @@ while (( $# )); do echo "$1 $2:$(logo_options "$1" "$2")"; shift 2; done"""
             time.sleep(0.1)
             lines = open(log).read().splitlines() if os.path.exists(log) else []
             drawn = next((l[4:] for l in lines if l.startswith("tty:")), None)
+            # Omarchy's config by path (0043), where the host has /etc/fastfetch: the options are what count
+            if drawn is not None:
+                drawn = re.sub(r"^(-c|--config) /etc/fastfetch/config\.jsonc ?", "", drawn)
             if drawn is not None:
                 break
         # A key closes About, as it does on a phone.
@@ -974,7 +979,7 @@ def about_phone_config(t, root, tools=None):
         open(os.path.join(d, "config.jsonc"), "w").close()
     with open(os.path.join(stub, "fastfetch"), "w") as f:
         f.write('#!/bin/bash\n[[ $* == "--list-config-paths" ]] && { printf "%s/\\n/etc/fastfetch/ (*)\\n" "$LISTED"; exit 0; }\n'
-                '[[ $* == "--logo none" ]] && { for i in $(seq 27); do printf "%054d\\n" "$i"; done; echo; }\nexit 0\n')
+                '[[ $* == *"--logo none" ]] && { for i in $(seq 27); do printf "%054d\\n" "$i"; done; echo; }\nexit 0\n')
     with open(os.path.join(stub, "hyprctl"), "w") as f:
         f.write("#!/bin/bash\necho '[]'\n")
     for name in ("fastfetch", "hyprctl"):
@@ -998,6 +1003,48 @@ echo "room:$(layout_room)"
     ok(got == "118 56 57", "0043: About passes over omamobile's fastfetch config: room 118 56 57 (%s)" % got)
     got = room(other)
     ok(got == "", "0043: a config of the user's in that spot is still theirs: no room (%r)" % got)
+
+
+def about_fallback_config(t, root, tools=None):
+    """Patch 0043: with no translated copy (no runtime directory here) About
+    runs fastfetch with Omarchy's config by path, not plain fastfetch, which
+    would read omamobile's /etc/xdg/fastfetch first. A user's own config still
+    runs plain. Temporary directories stand in for /etc/xdg/fastfetch and
+    /etc/fastfetch."""
+    launcher = os.path.join(root, "usr/bin/omarchy-launch-about")
+    stub = os.path.join(t, "about-0043f-bin")
+    os.makedirs(stub)
+    xdg = os.path.join(t, "about-0043f-xdg/fastfetch")
+    omarchy = os.path.join(t, "about-0043f-omarchy/fastfetch")
+    user = os.path.join(t, "about-0043f-user/fastfetch")
+    for d in (xdg, omarchy, user):
+        os.makedirs(d)
+        open(os.path.join(d, "config.jsonc"), "w").close()
+    with open(os.path.join(stub, "fastfetch"), "w") as f:
+        f.write('#!/bin/bash\n[[ $* == "--list-config-paths" ]] && { printf "%s/\\n%s/ (*)\\n" "$LISTED" "$OMARCHY"; exit 0; }\n'
+                'echo "ran:$*"\n')
+    os.chmod(os.path.join(stub, "fastfetch"), 0o755)
+    h = os.path.join(t, "about-0043f-home")
+    os.makedirs(h)
+    body = r"""source <(sed '/^if \[\[ \${1:-} == "--render" \]\]; then$/,$d' "$1")
+OMAMOBILE_FASTFETCH_DIR=$2 OMARCHY_FASTFETCH_DIR=$3
+echo "config:${ABOUT_CONFIG:-none}"
+about_fastfetch --pipe false
+"""
+
+    def ran(listed):
+        env = {"PATH": stub + (":" + tools if tools else "") + ":/usr/bin:/bin", "HOME": h, "TERM": "xterm",
+               "LISTED": listed, "OMARCHY": omarchy}
+        out = subprocess.run(["bash", "-c", body, "bash", launcher, xdg, omarchy], env=env, capture_output=True,
+                             text=True, timeout=20).stdout
+        got = dict(l.split(":", 1) for l in out.splitlines() if ":" in l)
+        return got.get("config"), got.get("ran")
+
+    got = ran(xdg)
+    ok(got == ("none", "-c %s/config.jsonc --pipe false" % omarchy),
+       "0043: no translated copy: About runs Omarchy's config by path, not omamobile's (%r)" % (got,))
+    got = ran(user)
+    ok(got == ("none", "--pipe false"), "0043: no translated copy: a user's own config still runs plain (%r)" % (got,))
 
 
 # Omarchy 4.0.6's notification texts (headline, body) and what a phone shows
