@@ -143,7 +143,7 @@ refusal() {
   [[ ${1:-} == full ]] || return 1
   [[ $plugged_doze == 1 ]] || ! ssh_open || { echo "an SSH session is open"; return 0; }
   [[ $plugged_doze == 1 ]] || ! charger_hold || { echo "an inhibitor is held (omamobile-charger)"; return 0; }
-  who=$(blockers | head -n 1); [[ -n $who ]] && { echo "an inhibitor is held ($who)"; return 0; }
+  who=$(blockers | sed -n 1p); [[ -n $who ]] && { echo "an inhibitor is held ($who)"; return 0; }
   who=$(playing); [[ -n $who ]] && { echo "audio is playing ($who)"; return 0; }
   return 1
 }
