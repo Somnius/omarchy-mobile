@@ -33,6 +33,22 @@ eq "$(run get)" '{"available":true,"present":false}'
 eq "$(run up)" '{"error":"no Ethernet adapter"}'
 eq "$(run ipv4 auto)" '{"error":"no Ethernet adapter"}'
 
+# the USB link to the computer is never picked, even when NetworkManager manages it: usb0 and rndis0 look like
+# real adapters (a device in sysfs, a real driver) and only their names keep them out; eth1 has an ordinary
+# name and only its g_ether driver keeps it out
+ans "-t -f DEVICE,TYPE,STATE device" 'usb0:ethernet:connected
+rndis0:ethernet:connected
+eth1:ethernet:connected'
+for d in usb0 rndis0 eth1; do sysdev "$d"; done
+ans "-g GENERAL.DRIVER device show usb0" 'r8152'
+ans "-g GENERAL.DRIVER device show rndis0" 'r8152'
+ans "-g GENERAL.DRIVER device show eth1" 'g_ether'
+nolog
+eq "$(run get)" '{"available":true,"present":false}'
+eq "$(run ipv4 manual 192.168.1.20/24 - -)" '{"error":"no Ethernet adapter"}'
+# only calls that would change something are logged
+[[ ! -e $fake/log ]] || { echo "FAIL: a change reached nmcli:" >&2; cat "$fake/log" >&2; exit 1; }
+
 # an adapter without a cable, with no profile yet
 ans "-t -f DEVICE,TYPE,STATE device" 'wlan0:wifi:connected
 usb0:ethernet:unmanaged
