@@ -520,6 +520,11 @@ pass "passwords and PINs are never logged"
 # match the window's namespace, and stay render-only there (above_lock 1).
 grep -c 'WlrLayershell.namespace: "omamobile-fingerprint"' plugins/omamobile.fingerprint/Fingerprint.qml >/dev/null \
   || fail "fingerprint target namespace"
+# A lock with the setup screen open closes it, or the lock's target stays hidden.
+grep -A3 'interval: 1000' plugins/omamobile.fingerprint/Fingerprint.qml | grep -q 'running: root.screenOpen' && grep -c 'root.closeForLock()' plugins/omamobile.fingerprint/Fingerprint.qml >/dev/null \
+  || fail "the session lock is polled while the fingerprint screen is open"
+awk "/^  function closeForLock\\(\\) {/,/^  }/" plugins/omamobile.fingerprint/Fingerprint.qml | tr -d '\n' | grep -q 'if (!screenOpen) return.*if (page === "done") saveName(addedFinger, nameField.text).*closeScreen()' \
+  || fail "a lock closes the fingerprint screen (done page keeps its name, enroll is cancelled)"
 grep -c 'namespace = "^omamobile-fingerprint\$" }, above_lock = 1' hypr/phone.lua >/dev/null \
   || fail "fingerprint target is drawn above the lock, without input"
 python3 -c 'import json; assert {"id": "omamobile.fingerprint"} in json.load(open("profile/shell.json"))["plugins"]' \

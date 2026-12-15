@@ -537,6 +537,32 @@ Item {
     renamingFinger = ""
   }
 
+  // A lock with the screen open (locked from Settings > Fingerprint): the
+  // open screen hides the lock's fingerprint target, so no ring showed and
+  // the finger was never asked for. Close it on every page: a name typed on
+  // "done" is kept, as Back does; a running enrollment is cancelled, and a
+  // remove still waiting on its PIN prompt is stopped (closeScreen clears
+  // authPending, so a reopened screen would cover that prompt).
+  function closeForLock() {
+    if (!screenOpen) return
+    if (page === "done") saveName(addedFinger, nameField.text)
+    if (deleteProc.running || deleteOneProc.running) killTimer.restart()
+    closeScreen()
+  }
+  Timer {
+    interval: 1000
+    repeat: true
+    running: root.screenOpen
+    onTriggered: if (!screenLockCheck.running) screenLockCheck.running = true
+  }
+  Process {
+    id: screenLockCheck
+    command: ["omarchy-shell", "lock", "isLocked"]
+    stdout: SplitParser {
+      onRead: function(line) { if (String(line).trim() === "true") root.closeForLock() }
+    }
+  }
+
   function fail(text) {
     failure = text
     page = "error"
