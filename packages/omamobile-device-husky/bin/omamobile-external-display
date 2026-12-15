@@ -4,7 +4,7 @@
 #   omamobile-external-display off|on|status
 # off/on dispatch hl.dsp.dpms, then read dpmsStatus of each output back from
 # hyprctl and fail if any output is not in the asked state, or if hyprctl
-# fails (a failed query is not "screen off"). Untested on hardware.
+# fails (a failed query is not "screen off"). Not yet run with a real adapter.
 set -uo pipefail
 hyprctl=${OMAMOBILE_HYPRCTL:-hyprctl}
 tries=${OMAMOBILE_DPMS_TRIES:-10}

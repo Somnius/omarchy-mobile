@@ -1,8 +1,7 @@
 -- SPDX-License-Identifier: MIT
 -- husky's session hook, loaded by the shell's hypr/phone.lua under pcall.
 -- Stage 5 of USB host mode: a monitor rule for a second DRM card (a USB
--- display adapter: GUD, UDL or evdi). Untested on hardware: husky's host mode
--- does not work yet, so no adapter has been plugged in.
+-- display adapter: GUD, UDL or evdi). Not yet run with a real adapter.
 --
 -- Add: Hyprland applies a monitor rule whenever an output with that name
 -- connects, so one rule here covers the hotplug. With no name configured
