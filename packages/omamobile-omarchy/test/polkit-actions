@@ -22,4 +22,4 @@ cp "$here/polkit-actions.qml" "$work/tst_polkit_actions.qml"
 
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QML_DISABLE_DISK_CACHE=1
 export LC_ALL=C LANG=C
-exec "$runner" -import "$here/qml-stubs" -import "$work" -input "$work/tst_polkit_actions.qml"
+"$runner" -import "$here/qml-stubs" -import "$work" -input "$work/tst_polkit_actions.qml"
