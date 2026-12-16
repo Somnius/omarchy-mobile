@@ -521,9 +521,9 @@ pass "passwords and PINs are never logged"
 grep -c 'WlrLayershell.namespace: "omamobile-fingerprint"' plugins/omamobile.fingerprint/Fingerprint.qml >/dev/null \
   || fail "fingerprint target namespace"
 # A lock with the setup screen open closes it, or the lock's target stays hidden.
-grep -A3 'interval: 1000' plugins/omamobile.fingerprint/Fingerprint.qml | grep -q 'running: root.screenOpen' && grep -c 'root.closeForLock()' plugins/omamobile.fingerprint/Fingerprint.qml >/dev/null \
+grep -A3 'interval: 1000' plugins/omamobile.fingerprint/Fingerprint.qml | grep -c 'running: root.screenOpen' >/dev/null && grep -c 'root.closeForLock()' plugins/omamobile.fingerprint/Fingerprint.qml >/dev/null \
   || fail "the session lock is polled while the fingerprint screen is open"
-awk "/^  function closeForLock\\(\\) {/,/^  }/" plugins/omamobile.fingerprint/Fingerprint.qml | tr -d '\n' | grep -q 'if (!screenOpen) return.*if (page === "done") saveName(addedFinger, nameField.text).*closeScreen()' \
+awk "/^  function closeForLock\\(\\) {/,/^  }/" plugins/omamobile.fingerprint/Fingerprint.qml | tr -d '\n' | grep -c 'if (!screenOpen) return.*if (page === "done") saveName(addedFinger, nameField.text).*closeScreen()' >/dev/null \
   || fail "a lock closes the fingerprint screen (done page keeps its name, enroll is cancelled)"
 grep -c 'namespace = "^omamobile-fingerprint\$" }, above_lock = 1' hypr/phone.lua >/dev/null \
   || fail "fingerprint target is drawn above the lock, without input"
