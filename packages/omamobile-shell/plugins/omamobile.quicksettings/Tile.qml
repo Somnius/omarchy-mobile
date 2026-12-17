@@ -43,7 +43,10 @@ BorderSurface {
 
   readonly property real _dim: available ? 1 : 0.45
   readonly property bool _pressed: touch.pressed && available
-  readonly property int _chevronWidth: details ? Math.max(44, Style.space(48)) : 0
+  // Above Omarchy's default 12 px base size the glyph and the chevron stay
+  // at their default size, so the label keeps its room (#1003, Largest).
+  readonly property real _iconScale: Math.min(1, 12 / Math.max(1, Style.font.baseSize || 12))
+  readonly property int _chevronWidth: details ? Math.max(44, Math.round(Style.space(48) * _iconScale)) : 0
   readonly property var _activeSpec: Border.flat(accent, Math.max(1, Style.selectedBorderWidth || Style.normalBorderWidth))
 
   color: _pressed ? Style.pressedFillFor(foreground, accent)
@@ -58,14 +61,14 @@ BorderSurface {
     anchors.left: parent.left
     anchors.leftMargin: root.borderLeft + Style.spacing.xxl
     anchors.verticalCenter: parent.verticalCenter
-    width: Style.font.display
+    width: Math.round(Style.font.display * root._iconScale)
     horizontalAlignment: Text.AlignHCenter
     textFormat: Text.PlainText
     text: root.icon
     color: root.active ? root.accent : root.foreground
     opacity: root._dim
     font.family: Style.font.family
-    font.pixelSize: Style.font.display
+    font.pixelSize: Math.round(Style.font.display * root._iconScale)
   }
 
   Column {
@@ -85,6 +88,12 @@ BorderSurface {
       font.family: Style.font.family
       font.pixelSize: Style.font.subtitle
       font.bold: true
+      // Two lines at most, shrunk to fit (not below the readable floor)
+      // before it elides; at the default size it fits on one line as before.
+      wrapMode: Text.WordWrap
+      maximumLineCount: 2
+      fontSizeMode: Text.HorizontalFit
+      minimumPixelSize: Math.min(Readable.MIN_PX, Style.font.subtitle)
       elide: Text.ElideRight
     }
 

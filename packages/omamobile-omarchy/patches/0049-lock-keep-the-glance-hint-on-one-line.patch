@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: MIT
+# Lock: the glance view's hint ("Touch the fingerprint sensor or swipe up")
+# stays on one line and shrinks to fit (down to 12 px, then elides) instead
+# of wrapping. At the Largest text size (omamobile#1003) it wrapped to two
+# lines on the Pixel 8 Pro and the second line ran over the fingerprint
+# ring. At the default size the line fits, so nothing changes there.
+diff --git i/shell/plugins/lock/LockGlance.qml w/shell/plugins/lock/LockGlance.qml
+--- i/shell/plugins/lock/LockGlance.qml
++++ w/shell/plugins/lock/LockGlance.qml
+@@ -588,7 +588,12 @@
+         color: Commons.Color.lock.text
+         font.family: Style.font.family
+         font.pixelSize: Style.font.subtitle
+-        wrapMode: Text.WordWrap
++        // One line, shrunk to fit (down to 12 px) rather than wrapped: at a
++        // large text size a second line ran into the fingerprint ring.
++        wrapMode: Text.NoWrap
++        fontSizeMode: Text.HorizontalFit
++        minimumPixelSize: Math.min(12, Style.font.subtitle)
++        elide: Text.ElideRight
+         horizontalAlignment: Text.AlignHCenter
+       }
+     }
