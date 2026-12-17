@@ -78,6 +78,8 @@ case $1 in
           echo "load $amp" >> "$FAKE/log"
           # FAKE_FAILLOAD=N: the first N loads of each amp fail on the SPI bus, as on the
           # phone (spi1.1 res -110): Preload reads on, no controls appear
+          # (simplified: this fake loads only on off -> on; the real cs35l41 driver,
+          # with toggle_preload, also tries a load on on -> off and drops it)
           if [[ -n ${FAKE_FAILLOAD:-} ]]; then
             k=$(cat "$FAKE/failloads.$amp" 2>/dev/null || echo 0)
             if ((k < FAKE_FAILLOAD)); then
