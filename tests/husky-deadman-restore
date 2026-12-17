@@ -99,7 +99,7 @@ haslog 'MISMATCH: 0xc5 reads 0x2a, saved 0x6a' || fail "c5stuck: MISMATCH logged
 pass "0xc5 does not stick: MISMATCH logged, 0xbf still written back"
 
 rc=$(run bfstuck STUCK=0xbf); [[ $rc == 0 ]] || fail "bfstuck: rc $rc (saved 0x0c is unlocked)"
-n=$(grep -c '^0xbf 0x0c$' "$tmp/writes"); [[ $n == 3 ]] || fail "bfstuck: unlock + write + one retry, got $n"
+n=$(grep -c '^0xbf 0x0c$' "$tmp/writes" || true); [[ $n == 3 ]] || fail "bfstuck: unlock + write + one retry, got $n"
 haslog 'retrying once' && haslog 'after the retry' || fail "bfstuck: retry and MISMATCH logged"
 haslog 'CHGPROT left unlocked' && fail "bfstuck: no CHGPROT line when the saved 0xbf was unlocked"
 pass "0xbf does not stick, saved unlocked: retried once, MISMATCH, return 0"
