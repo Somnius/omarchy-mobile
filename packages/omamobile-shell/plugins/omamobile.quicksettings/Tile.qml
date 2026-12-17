@@ -43,8 +43,9 @@ BorderSurface {
 
   readonly property real _dim: available ? 1 : 0.45
   readonly property bool _pressed: touch.pressed && available
-  // Above Omarchy's default 12 px base size the glyph and the chevron stay
-  // at their default size, so the label keeps its room (#1003, Largest).
+  // Above Omarchy's default 12 px base size the glyph, the chevron and the
+  // gaps around the label stay at their default size, so the label keeps
+  // its room ("Bluetooth" beside a chevron, #1003, Largest).
   readonly property real _iconScale: Math.min(1, 12 / Math.max(1, Style.font.baseSize || 12))
   readonly property int _chevronWidth: details ? Math.max(44, Math.round(Style.space(48) * _iconScale)) : 0
   readonly property var _activeSpec: Border.flat(accent, Math.max(1, Style.selectedBorderWidth || Style.normalBorderWidth))
@@ -59,7 +60,7 @@ BorderSurface {
   Text {
     id: glyph
     anchors.left: parent.left
-    anchors.leftMargin: root.borderLeft + Style.spacing.xxl
+    anchors.leftMargin: root.borderLeft + Math.round(Style.spacing.xxl * root._iconScale)
     anchors.verticalCenter: parent.verticalCenter
     width: Math.round(Style.font.display * root._iconScale)
     horizontalAlignment: Text.AlignHCenter
@@ -73,9 +74,9 @@ BorderSurface {
 
   Column {
     anchors.left: glyph.right
-    anchors.leftMargin: Style.spacing.xl
+    anchors.leftMargin: Math.round(Style.spacing.xl * root._iconScale)
     anchors.right: parent.right
-    anchors.rightMargin: root.borderRight + Style.spacing.lg + root._chevronWidth
+    anchors.rightMargin: root.borderRight + Math.round(Style.spacing.lg * root._iconScale) + root._chevronWidth
     anchors.verticalCenter: parent.verticalCenter
     spacing: Style.spacing.xxs
 

@@ -1,13 +1,28 @@
 # SPDX-License-Identifier: MIT
 # Lock: the glance view's hint ("Touch the fingerprint sensor or swipe up")
 # stays on one line and shrinks to fit (down to 12 px, then elides) instead
-# of wrapping. At the Largest text size (omamobile#1003) it wrapped to two
-# lines on the Pixel 8 Pro and the second line ran over the fingerprint
-# ring. At the default size the line fits, so nothing changes there.
+# of wrapping, and when the sensor place is a guess its bottom stays where
+# it is at the default size, so a bigger text size grows it upwards. At the
+# Largest text size (omamobile#1003) it wrapped to two lines on the Pixel 8
+# Pro and then, on one line, its descenders touched the fingerprint ring.
+# At the default size nothing changes.
 diff --git i/shell/plugins/lock/LockGlance.qml w/shell/plugins/lock/LockGlance.qml
 --- i/shell/plugins/lock/LockGlance.qml
 +++ w/shell/plugins/lock/LockGlance.qml
-@@ -588,7 +588,12 @@
+@@ -580,15 +580,24 @@
+         // it is; otherwise where the PIN view has its emergency call (below
+         // the pad, so above where the sensor was taken to be), or near the
+         // bottom without fingerprints.
++        // In the middle case its bottom never goes lower than at the
++        // default size (26 px gap plus one 13 px line, 44 px in all): a
++        // bigger text size grows it upwards, so it keeps clear of the
++        // fingerprint ring below (#1003, Largest).
+         y: glance.lock && glance.lock.sensorKnown ? glance.sensorTop - Style.space(20) - height
+-          : glance.lock && glance.lock.keypadClearsSensor ? glance.sensorTop + Style.space(26)
++          : glance.lock && glance.lock.keypadClearsSensor ? Math.min(glance.sensorTop + Style.space(26), glance.sensorTop + 44 - height)
+           : parent.height - (glance.lock ? glance.lock.keypadBottomMargin : 0) - height
+         textFormat: Text.PlainText
+         text: glance.lock && glance.lock.fingerprintConfigured ? "Touch the fingerprint sensor or swipe up" : "Swipe up to unlock"
          color: Commons.Color.lock.text
          font.family: Style.font.family
          font.pixelSize: Style.font.subtitle
