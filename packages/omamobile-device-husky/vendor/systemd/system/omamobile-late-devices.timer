@@ -1,0 +1,9 @@
+[Unit]
+Description=Start omamobile-late-devices 10 s after boot
+
+[Timer]
+OnBootSec=10s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
