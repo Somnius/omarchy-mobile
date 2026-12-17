@@ -310,8 +310,12 @@ release
 [[ $(voice keyRelease) == 1 ]] || fail "volume up's release stops push-to-talk"
 grep -cE "omarchy-system-lock|omarchy-brightness-display" "$log" >/dev/null && fail "the chord's power release locks nothing"
 
-# Volume up first, then power: the same chord.
+# Volume up first, then power: the same chord. The Camera app isn't installed
+# for this one: hyprctl answers foot, so it changes nothing, but its python3
+# check alone can outlast the 500 ms window under qemu-user (arm64 builds).
+mv "$t/bin/omacam" "$t/omacam"
 reset; keys volume-up; keys power-down; sleep 0.3
+mv "$t/omacam" "$t/bin/omacam"
 [[ $(voice keyPress) == 1 ]] || fail "volume up held, then power, starts push-to-talk"
 # Hyprland drops volume up's release here (power went down after it): power's ends it.
 keys power-up; sleep 0.3
