@@ -122,7 +122,7 @@ SAVE_PROT="0xbf 0xc5"
 SAVE_ONLY="0xb9 0xba 0xcb"
 save_charger() {
   local r v
-  rm -f $D/charger.saved
+  rm -f $D/charger.saved $D/charger.saved.tmp   # a killed run can leave a .tmp
   for r in $SAVE_RESTORE $SAVE_PROT $SAVE_ONLY; do
     v=$(rd $CHG $r)
     hexok "$v" || { log "cannot read charger register $r (got '$v')"; rm -f $D/charger.saved.tmp; return 1; }

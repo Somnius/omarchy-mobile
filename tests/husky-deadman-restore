@@ -45,6 +45,7 @@ run() {
            awk -v r="$2" -v v="$3" "\$1 == r {\$2 = v} {print}" "$REGS" > "$REGS.n"; mv "$REGS.n" "$REGS"; }
     log() { echo "$*" >> "$LLOG"; }
     source "'"$tmp"'/fns"
+    [[ $CASE == staletmp ]] && printf "%s\n" "0xbf 0x00" "0xc5 0x2a" > "$D/charger.saved.tmp"
     save_charger
     for rv in "0xba 0x90" "0xcb 0x00" "0xbb 0x13" "0xbd 0x14" "0xbf 0x00" "0xc5 0x2a" "0xb9 0x05"; do wr $CHG $rv; done
     : > "$WLOG"; ARMED=1
@@ -77,6 +78,10 @@ grep -qx "0xba 0x92" "$tmp/d/charger.saved" && grep -qx "0xcb 0x01" "$tmp/d/char
 pass "0xba/0xcb saved before the probe, left as the probe wrote them"
 grep -qE "^ *for r in .*0xba .*0xcb; do" "$src" || fail "dump shows 0xba"
 pass "dump lists 0xba"
+
+rc=$(run staletmp); [[ $rc == 0 ]] || fail "staletmp: rc $rc"
+[[ $(grep -c '^0xbf ' "$tmp/d/charger.saved") == 1 && $(reg 0xbf) == 0x0c && $(reg 0xc5) == 0x6a ]] || fail "staletmp: stale .tmp ignored ($(reg 0xbf) $(reg 0xc5))"
+pass "a leftover charger.saved.tmp from a killed run is not merged into the save"
 
 rc=$(run noprot); [[ $rc == 0 && $(reg 0xb9) == 0x04 ]] || fail "noprot: rc $rc, mode $(reg 0xb9)"
 noprotwrites || fail "noprot: 0xbf/0xc5 written"
