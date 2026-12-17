@@ -577,10 +577,10 @@ Item {
                   textFormat: Text.PlainText
                   wrapMode: Text.Wrap
                   text: {
-                    if (!root.preferShare) return "Let devices on this hotspot reach the devices behind your VPN."
+                    if (!root.preferShare) return "Lets devices on this hotspot reach the devices behind your VPN. While it's on, they have no internet when the VPN is down."
                     if (!root.hotspotOn) return "Applies once the hotspot is on."
                     if (!root.vpnOn) return "Waiting for the VPN to connect."
-                    if (root.shareOn) return "On. Devices on this hotspot can reach the devices behind your VPN."
+                    if (root.shareOn) return "On. Devices on this hotspot can reach the devices behind your VPN. They have no internet while the VPN is down."
                     return "Turning on…"
                   }
                   color: root.foreground
