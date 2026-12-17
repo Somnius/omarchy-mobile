@@ -32,7 +32,7 @@ run() {
   env "$@" CASE=$c D=$tmp/d CHG=0x69 REGS=$tmp/regs WLOG=$tmp/writes LLOG=$tmp/log bash -c '
     set -u
     rm -rf "$D"; mkdir -p "$D"; : > "$WLOG"; : > "$LLOG"
-    printf "%s\n" "0xb9 0x05" "0xbb 0x1d" "0xbd 0x23" "0xbf ${BF0:-0x0c}" "0xc2 0x13" "0xc5 0x6a" "0xcb 0x00" > "$REGS"
+    printf "%s\n" "0xb9 0x05" "0xba 0x92" "0xbb 0x1d" "0xbd 0x23" "0xbf ${BF0:-0x0c}" "0xc2 0x13" "0xc5 0x6a" "0xcb 0x01" > "$REGS"
     ARMED=
     rd() { [[ $ARMED && ${BADRD:-} == "$2" ]] && { echo xx; return; }; awk -v r="$2" "\$1 == r {print \$2}" "$REGS"; }
     wr() { echo "$2 $3" >> "$WLOG"
@@ -46,7 +46,7 @@ run() {
     log() { echo "$*" >> "$LLOG"; }
     source "'"$tmp"'/fns"
     save_charger
-    for rv in "0xbb 0x13" "0xbd 0x14" "0xbf 0x00" "0xc5 0x2a" "0xb9 0x05"; do wr $CHG $rv; done
+    for rv in "0xba 0x90" "0xcb 0x00" "0xbb 0x13" "0xbd 0x14" "0xbf 0x00" "0xc5 0x2a" "0xb9 0x05"; do wr $CHG $rv; done
     : > "$WLOG"; ARMED=1
     [[ $CASE == nosaved ]] && sed -i "/^0x\(bf\|c5\) /d" "$D/charger.saved"
     rc=0
@@ -70,8 +70,13 @@ pass "mode set to 0x4 first, then CHGPROT unlocked, 0xc5, 0xbf written back"
 haslog MISMATCH && fail "no MISMATCH on a clean restore"
 haslog 'reboot before loading max77759_charger again' || fail "reboot note logged"
 pass "no MISMATCH on a clean restore, reboot note logged"
-grep -q "^0xcb " "$tmp/writes" && fail "0xcb is never written"
-pass "0xcb is not in the write log (recorded only)"
+grep -qE "^0x(cb|ba) " "$tmp/writes" && fail "0xcb/0xba are never written"
+pass "0xcb/0xba are not in the write log (recorded only)"
+grep -qx "0xba 0x92" "$tmp/d/charger.saved" && grep -qx "0xcb 0x01" "$tmp/d/charger.saved" || fail "0xba/0xcb saved before the probe"
+[[ $(reg 0xba) == 0x90 && $(reg 0xcb) == 0x00 ]] || fail "0xba/0xcb left as the probe wrote them"
+pass "0xba/0xcb saved before the probe, left as the probe wrote them"
+grep -qE "^ *for r in .*0xba .*0xcb; do" "$src" || fail "dump shows 0xba"
+pass "dump lists 0xba"
 
 rc=$(run noprot); [[ $rc == 0 && $(reg 0xb9) == 0x04 ]] || fail "noprot: rc $rc, mode $(reg 0xb9)"
 noprotwrites || fail "noprot: 0xbf/0xc5 written"

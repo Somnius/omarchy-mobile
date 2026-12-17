@@ -23,9 +23,14 @@
 # restores the saved current/voltage/input limits and then sets the mode to
 # 0x4 (BUCK_ON: the phone runs from USB, the battery is not charged), through
 # OFF. The mode that was saved is only logged, then 0xc5 and 0xbf are written
-# back. After an undo, reboot before another b3-charger: the MFD's regmap cache
-# (REGCACHE_FLAT, 0xbf/0xc5 not volatile) survives modprobe -r and no longer
-# matches the chip, so a reload in the same boot would skip the WCINSEL clear.
+# back. The undo does not put everything back: the driver's probe also clears
+# WDTEN in 0xcb (CNFG_18) and changes FCHGTIME in 0xba (CNFG_01), and both stay
+# that way until a reboot. That is harmless with charging off (mode 0x4). Both
+# are saved before the step (charger.saved, the log) and dump shows the live
+# values, so the change can be seen. After an undo, reboot before another
+# b3-charger: the MFD's regmap cache (REGCACHE_FLAT, 0xbf/0xc5 not volatile)
+# survives modprobe -r and no longer matches the chip, so a reload in the same
+# boot would skip the WCINSEL clear.
 #
 # Usage (normally started by tools/husky-deadman):
 #   husky-deadman-phone run STEP [--confirm S] [--grace S] [--ilim UA] [--soak S]
@@ -109,11 +114,12 @@ charger_loaded() { lsmod | grep -q '^max77759_charger '; }
 # logged. 0xc5 CNFG_12 (the driver clears WCINSEL, bit 6) is behind CHGPROT
 # (0xbf CNFG_06 bits 3:2, 0b11 = unlocked), so the undo unlocks CHGPROT,
 # writes 0xc5 back, then writes 0xbf back as saved (the driver's probe leaves
-# it locked, 0x00). 0xcb CNFG_18 (WDTEN) is recorded only, never written, so a
-# person can compare it (dump).
+# it locked, 0x00). 0xcb CNFG_18 (WDTEN) and 0xba CNFG_01 (FCHGTIME) are
+# recorded only, never written (the probe clears WDTEN and FCHGTIME), so a
+# person can compare the saved values with dump's live ones.
 SAVE_RESTORE="0xbb 0xbd 0xc2"
 SAVE_PROT="0xbf 0xc5"
-SAVE_ONLY="0xb9 0xcb"
+SAVE_ONLY="0xb9 0xba 0xcb"
 save_charger() {
   local r v
   rm -f $D/charger.saved
@@ -467,7 +473,7 @@ dump() {
   [[ -f $D/guard.last ]] && echo "guard last: $(cat $D/guard.last)"
   if [[ -n "$BUS" ]]; then
     echo "charger 0x69 (read only):"
-    for r in 0xb5 0xb6 0xb9 0xbb 0xbd 0xbf 0xc2 0xc5 0xcb; do echo "  $r = $(rd $CHG $r)"; done
+    for r in 0xb5 0xb6 0xb9 0xba 0xbb 0xbd 0xbf 0xc2 0xc5 0xcb; do echo "  $r = $(rd $CHG $r)"; done
   fi
 }
 
