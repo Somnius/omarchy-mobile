@@ -495,6 +495,8 @@ stat() {
     done; } > "$tmp/proc/stat"
 }
 stat
+# never the host's /etc override
+export OMAMOBILE_THERMAL_ETC_CONF=$tmp/etc-thermal.conf
 run() { stat 2>/dev/null || true; OMAMOBILE_PROC=$tmp/proc OMAMOBILE_SYSFS=$fs OMAMOBILE_THERMAL_CONF=${tconf:-thermal.conf} OMAMOBILE_THERMAL_STATE=$tmp/run OMAMOBILE_THERMAL_WAIT=2 bin/omamobile-husky-thermal "$@"; }
 temp() { echo "$1" > "$fs/class/thermal/thermal_zone$2/temp"; }
 caps() { echo "$(<"$cpu/policy0/scaling_max_freq") $(<"$cpu/policy4/scaling_max_freq") $(<"$cpu/policy8/scaling_max_freq") $(<"$gpu/max_freq")"; }
@@ -606,6 +608,20 @@ run --restore; rm -rf "$tmp/run"
 echo 1328000 > "$cpu/policy0/scaling_max_freq"; echo 1945000 > "$cpu/policy4/scaling_max_freq"
 echo 2294000 > "$cpu/policy8/scaling_max_freq"; echo 890000000 > "$gpu/max_freq"
 pass "the shipped thermal.conf leaves the user.slice squeeze off"
+# /etc/omamobile/thermal.conf turns it on over the shipped conf with one key,
+# and is checked like the shipped one
+echo squeeze_cgroup=system.slice > "$OMAMOBILE_THERMAL_ETC_CONF"
+OMAMOBILE_SYSTEMCTL=$tmp/bin/fake-systemctl run --tick 2>/dev/null && fail "an /etc squeeze_cgroup other than user.slice is refused"
+[[ -z $(cpus) && ! -s $tmp/systemctl.log ]] || fail "a refused /etc conf squeezes nothing: [$(cpus)]"
+rm -rf "$tmp/run"; echo squeeze_cgroup=user.slice > "$OMAMOBILE_THERMAL_ETC_CONF"
+for _ in 1 2; do OMAMOBILE_SYSTEMCTL=$tmp/bin/fake-systemctl run --tick; done
+[[ $(cpus) == 0-7 ]] || fail "the /etc override turns the squeeze on: [$(cpus)]"
+OMAMOBILE_SYSTEMCTL=$tmp/bin/fake-systemctl OMAMOBILE_SYSTEMD_CONTROL=$tmp/ctl run --restore || fail "restore after the /etc squeeze"
+[[ -z $(cpus) ]] || fail "restore lets the /etc squeeze out: [$(cpus)]"
+rm -f "$OMAMOBILE_THERMAL_ETC_CONF"; rm -rf "$tmp/run" "$tmp/ctl"; : > "$tmp/systemctl.log"
+echo 1328000 > "$cpu/policy0/scaling_max_freq"; echo 1945000 > "$cpu/policy4/scaling_max_freq"
+echo 2294000 > "$cpu/policy8/scaling_max_freq"; echo 890000000 > "$gpu/max_freq"
+pass "/etc/omamobile/thermal.conf overrides the shipped keys"
 rm -rf "$tmp/run"; load=95
 hot 60000; sq --tick
 [[ $(caps) == "324000 402000 500000 150000000" && -z $(cpus) ]] || fail "the first tick at 60 C floors the caps, no squeeze yet: $(caps) [$(cpus)]"

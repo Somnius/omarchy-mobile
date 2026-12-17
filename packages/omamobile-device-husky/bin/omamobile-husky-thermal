@@ -6,6 +6,7 @@
 # trips are never written. The caps found at start are saved in /run and put
 # back on stop. Between step_up and step_down the caps hold while the CPUs
 # are busy and climb while they are idle (/proc/stat, idle_busy).
+# Keys in /etc/omamobile/thermal.conf, if present, override the shipped ones.
 # Opt-in (thermal.conf squeeze_cgroup=user.slice, empty by default): when
 # the caps are already at the floor and the SoC is still at squeeze_at,
 # user.slice is squeezed onto fewer CPUs (systemd AllowedCPUs), one level
@@ -22,6 +23,8 @@
 set -uo pipefail
 export LC_ALL=C
 conf=${OMAMOBILE_THERMAL_CONF:-/usr/share/omamobile/thermal.conf}
+# the owner's keys, read after the shipped ones (an update never touches it)
+etcconf=${OMAMOBILE_THERMAL_ETC_CONF:-/etc/omamobile/thermal.conf}
 sys=${OMAMOBILE_SYSFS:-/sys}
 state=${OMAMOBILE_THERMAL_STATE:-/run/omamobile-husky-thermal}
 proc=${OMAMOBILE_PROC:-/proc}
@@ -94,9 +97,9 @@ while IFS='=' read -r key value; do
   case $key in
     step_down|floor|step_up|interval|gpu_devfreq|squeeze_at|release_below|squeeze_cgroup|squeeze_cpus|squeeze_busy|idle_busy|squeeze_deep_busy|squeeze_deep_release_busy|squeeze_min_cpus) printf -v "$key" '%s' "$value" ;;
   esac
-done < <(grep -v '^[[:space:]]*#' "$conf")
+done < <({ cat "$conf" && echo && { [[ ! -f $etcconf ]] || cat "$etcconf"; }; } | grep -v '^[[:space:]]*#')
 for v in step_down floor step_up interval squeeze_at release_below squeeze_busy idle_busy squeeze_deep_busy squeeze_deep_release_busy; do
-  [[ ${!v} =~ ^[0-9]+$ ]] || { log "$v in $conf must be a number"; exit 1; }
+  [[ ${!v} =~ ^[0-9]+$ ]] || { log "$v in $conf (or $etcconf) must be a number"; exit 1; }
 done
 (( step_up < step_down && step_down <= floor && floor <= 95000 && step_up >= 40000 && interval >= 1 )) \
   || { log "need 40 C <= step_up < step_down <= floor <= 95 C"; exit 1; }
