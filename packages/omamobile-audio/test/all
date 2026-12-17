@@ -93,7 +93,7 @@ if command -v alsaucm >/dev/null && [[ -r /usr/share/alsa/ucm2/ucm.conf ]]; then
   sed -n '/^SectionDevice."Speaker"/,/^}/p' ucm2/Google/husky/HiFi.conf | grep -c "Top PCM Source' DSP" >/dev/null || fail "UCM husky: the Speaker puts the Top amp back on DSP"
   ep=$(sed -n '/^SectionDevice."Earpiece"/,/DisableSequence/p' ucm2/Google/husky/HiFi.conf)
   [[ $ep == *"Top Analog PCM Volume' 6"* && $ep == *"Top Digital PCM Volume' 657"* && $ep == *"Bottom Digital PCM Volume' 0"* ]] || fail "UCM husky: Earpiece levels 657/6, Bottom muted"
-  [[ $(grep -E "Top (Digital PCM Volume|PCM Source)" <<<"$ep" | head -2 | tr '\n' ' ') == *"Volume' 0"*"Source' ASP"* ]] || fail "UCM husky: Earpiece mutes Top before the ASP switch"
+  [[ $(grep -E "Top (Digital PCM Volume|PCM Source)" <<<"$ep" | sed -n '1,2p' | tr '\n' ' ') == *"Volume' 0"*"Source' ASP"* ]] || fail "UCM husky: Earpiece mutes Top before the ASP switch"
   sed -n '/^SectionDevice."Speaker"/,/^}/p' ucm2/Google/husky/HiFi.conf | grep -c "Bottom PCM Source' DSP" >/dev/null || fail "UCM husky: the Speaker puts the Bottom amp back on DSP"
   sed -n '/^SectionDevice."Earpiece"/,/^}/p' ucm2/Google/husky/HiFi.conf | sed -n '/DisableSequence/,/\]/p' | grep -c "^[[:space:]]*cset \"name='Top PCM Source' DSP\"" >/dev/null || fail "UCM husky: the Earpiece DisableSequence puts the Top amp back on DSP"
   ! sed -n '/^SectionVerb/,/^\t\]/p' ucm2/Google/husky/HiFi.conf | grep -cE "Digital PCM Volume' [1-9]" >/dev/null || fail "UCM husky: the verb keeps both amps muted (0) while it sets the PCM Source"
