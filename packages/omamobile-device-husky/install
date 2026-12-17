@@ -78,6 +78,15 @@ install -Dm644 vendor/udev/rules.d/75-omamobile-charge-limit.rules \
   "$destination/usr/lib/udev/rules.d/75-omamobile-charge-limit.rules"
 install -Dm644 vendor/systemd/system/omamobile-charge-limit-apply.service \
   "$destination/usr/lib/systemd/system/omamobile-charge-limit-apply.service"
+# schedutil rate_limit_us=10000 on every policy, 30 s and 120 s after boot.
+install -Dm755 bin/omamobile-husky-schedutil "$destination/usr/bin/omamobile-husky-schedutil"
+install -Dm644 vendor/systemd/system/omamobile-husky-schedutil.service \
+  "$destination/usr/lib/systemd/system/omamobile-husky-schedutil.service"
+install -Dm644 vendor/systemd/system/omamobile-husky-schedutil.timer \
+  "$destination/usr/lib/systemd/system/omamobile-husky-schedutil.timer"
+install -d "$destination/usr/lib/systemd/system/timers.target.wants"
+ln -sfn ../omamobile-husky-schedutil.timer \
+  "$destination/usr/lib/systemd/system/timers.target.wants/omamobile-husky-schedutil.timer"
 install -Dm644 thermal.conf "$destination/usr/share/omamobile/thermal.conf"
 install -Dm755 bin/omamobile-husky-thermal "$destination/usr/bin/omamobile-husky-thermal"
 install -Dm644 vendor/systemd/system/omamobile-husky-thermal.service \
