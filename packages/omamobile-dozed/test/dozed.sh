@@ -64,8 +64,11 @@ printf '#!/bin/bash\nexit 0\n' >"$bin/omarchy-toggle-enabled"
 printf '#!/bin/bash\necho bl\n' >"$bin/omarchy-hw-display"
 printf '#!/bin/bash\necho %s\n' "'{\"secure\":true}'" >"$bin/omarchy-shell"
 printf '#!/bin/bash\nexit 0\n' >"$bin/ss"
-printf '#!/bin/bash\necho %s\n' "'{\"data\":[[]]}'" >"$bin/busctl"
+# busctl stub: logind answers with $1; ModemManager is not on the bus
+busstub() { printf '#!/bin/bash\n[[ " $* " == *" NameHasOwner "* ]] && { echo %s; exit 0; }\necho %s\n' "'{\"type\":\"b\",\"data\":[false]}'" "'$1'" >"$bin/busctl"; chmod +x "$bin/busctl"; }
+busstub '{"data":[[]]}'
 printf '#!/bin/bash\nexit 0\n' >"$bin/pactl"
+printf '#!/bin/bash\necho []\n' >"$bin/pw-dump"
 printf '#!/bin/bash\nexit 0\n' >"$bin/systemd-inhibit"
 printf '#!/bin/bash\nexit 1\n' >"$bin/hyprctl"
 chmod +x "$bin"/*
@@ -115,10 +118,11 @@ out=$(OMAMOBILE_DOZED_STOP_AT=1300 dozed)
 check "resume moves the timers (no LIGHT right at wake)" '! grep -q LIGHT_DOZE <<<"$out" && grep -q "resume seen" <<<"$out"'
 
 # ---- cheap polling: no ss/busctl/pactl before the LIGHT deadline
-for c in ss busctl pactl; do printf '#!/bin/bash\necho %s >>%s\n' "$c" "$st/expensive" >"$bin/$c"; done
+for c in ss busctl pactl pw-dump; do printf '#!/bin/bash\necho %s >>%s\n' "$c" "$st/expensive" >"$bin/$c"; done
 chmod +x "$bin"/*; : >"$st/expensive"; echo 0 >"$root/clock"
 OMAMOBILE_DOZE_LIGHT_AFTER=10000 OMAMOBILE_DOZED_STOP_AT=600 dozed >/dev/null
 check "no expensive checks long before LIGHT" '[[ ! -s $st/expensive ]]'
+busstub '{"data":[[]]}'; printf '#!/bin/bash\necho []\n' >"$bin/pw-dump"; chmod +x "$bin/pw-dump"
 
 # ---- refuses without XDG_RUNTIME_DIR
 env -u OMAMOBILE_DOZE_STATE -u XDG_RUNTIME_DIR "$here/bin/omamobile-dozed" status >/dev/null 2>&1
@@ -194,11 +198,11 @@ check "superwhisper.service is frozen in LIGHT and thawed on exit" 'grep -q "fro
 # ---- only sleep/idle inhibitors protect: shutdown alone doesn't (herdr)
 mkdir -p "$root/proc/77" "$root/proc/78"
 echo "0::/user.slice/app.slice/app-foo.scope" >"$root/proc/77/cgroup"; echo "0::/user.slice/app.slice/app-bar.service" >"$root/proc/78/cgroup"
-printf '#!/bin/bash\necho %s\n' "'{\"data\":[[[\"shutdown\",\"Herdr\",\"save\",\"delay\",1000,77],[\"sleep\",\"Omarchy\",\"lock\",\"delay\",1000,78]]]}'" >"$bin/busctl"
+busstub '{"data":[[["shutdown","Herdr","save","delay",1000,77],["sleep","Omarchy","lock","delay",1000,78]]]}'
 rm -rf "$root/run"; : >"$st/frozen"; echo 0 >"$root/clock"; echo 1 >"$root/sys/class/backlight/bl/bl_power"; echo 700 >"$st/screen-on-at"
 out=$(OMAMOBILE_DOZED_STOP_AT=900 dozed)
 check "a shutdown-only inhibitor holder is frozen; a sleep delay holder is not" 'grep -q "froze app-foo.scope" <<<"$out" && ! grep -q "froze app-bar.service" <<<"$out"'
-printf '#!/bin/bash\necho %s\n' "'{\"data\":[[]]}'" >"$bin/busctl"; rm -rf "$root/proc/77" "$root/proc/78"
+busstub '{"data":[[]]}'; rm -rf "$root/proc/77" "$root/proc/78"
 # ---- the superwhisper wrapper thaws a frozen service, then runs the real command
 printf '#!/bin/bash\necho "real $*"\n' >"$bin/sw-real"; chmod +x "$bin/sw-real"
 echo superwhisper.service >"$st/frozen"; : >"$st/calls"; echo "frozen 1" >"$root/swev"
@@ -315,6 +319,79 @@ rm -rf "$root/run"; : >"$st/frozen"; echo 0 >"$root/clock"; echo 1 >"$root/sys/c
 out=$(OMAMOBILE_DOZED_STOP_AT=900 dozed)
 check "an upper-case alarm app ID from the drawer is never frozen" '! grep -qF "froze $G" <<<"$out" && grep -q "froze app-foo.scope" <<<"$out"'
 : >"$root/sys/fs/cgroup/user.slice/app.slice/$G/cgroup.procs"
+# ---- review round 1218: a running PipeWire client stream refuses, even with every sink IDLE
+cat >"$bin/pw-dump" <<'EOF2'
+#!/bin/bash
+echo '[{"type":"PipeWire:Interface:Node","info":{"state":"idle","props":{"media.class":"Stream/Output/Audio","application.name":"quiet"}}},
+{"type":"PipeWire:Interface:Node","info":{"state":"running","props":{"media.class":"Audio/Sink","node.name":"bt"}}},
+{"type":"PipeWire:Interface:Node","info":{"state":"running","props":{"media.class":"Stream/Output/Audio","application.name":"mpv"}}}]'
+EOF2
+chmod +x "$bin/pw-dump"
+rm -rf "$root/run"; : >"$st/frozen"; echo 0 >"$root/clock"; echo 1 >"$root/sys/class/backlight/bl/bl_power"; rm -f "$st/screen-on-at"
+out=$(OMAMOBILE_DOZED_STOP_AT=600 dozed)
+check "a running PipeWire stream refuses Doze and names the app" '! grep -q LIGHT_DOZE <<<"$out" && grep -q "audio is playing (mpv)" <<<"$out" && [[ ! -s $st/frozen ]]'
+printf '#!/bin/bash\necho %s\n' "'[{\"type\":\"PipeWire:Interface:Node\",\"info\":{\"state\":\"running\",\"props\":{\"media.class\":\"Stream/Input/Audio\",\"node.name\":\"rec\"}}}]'" >"$bin/pw-dump"
+rm -rf "$root/run"; echo 0 >"$root/clock"; echo 1 >"$root/sys/class/backlight/bl/bl_power"
+out=$(OMAMOBILE_DOZED_STOP_AT=600 dozed)
+check "a running capture stream refuses Doze" '! grep -q LIGHT_DOZE <<<"$out" && grep -q "audio is playing (rec)" <<<"$out"'
+printf '#!/bin/bash\necho "not json"\n' >"$bin/pw-dump"
+rm -rf "$root/run"; echo 0 >"$root/clock"; echo 1 >"$root/sys/class/backlight/bl/bl_power"
+out=$(OMAMOBILE_DOZED_STOP_AT=600 dozed)
+check "pw-dump giving bad JSON refuses Doze" '! grep -q LIGHT_DOZE <<<"$out" && grep -q "PipeWire state unreadable" <<<"$out"'
+printf '#!/bin/bash\necho %s\n' "'[{\"type\":\"PipeWire:Interface:Node\",\"info\":{\"state\":\"running\",\"props\":{\"media.class\":\"Audio/Sink\"}}}]'" >"$bin/pw-dump"
+rm -rf "$root/run"; echo 0 >"$root/clock"; echo 1 >"$root/sys/class/backlight/bl/bl_power"
+out=$(OMAMOBILE_DOZED_STOP_AT=600 dozed)
+check "a running sink node with no client stream does not refuse" 'grep -q LIGHT_DOZE <<<"$out"'
+printf '#!/bin/bash\necho %s\n' "'[{\"type\":\"PipeWire:Interface:Node\",\"info\":{\"state\":\"running\",\"props\":{\"media.class\":\"Stream/Output/Audio\",\"application.name\":\"\"}}}]'" >"$bin/pw-dump"
+rm -rf "$root/run"; echo 0 >"$root/clock"; echo 1 >"$root/sys/class/backlight/bl/bl_power"
+out=$(OMAMOBILE_DOZED_STOP_AT=600 dozed)
+check "a running stream with an empty name still refuses" '! grep -q LIGHT_DOZE <<<"$out" && grep -q "audio is playing (stream)" <<<"$out"'
+printf '#!/bin/bash\nexit 1\n' >"$bin/pw-dump"
+rm -rf "$root/run"; echo 0 >"$root/clock"; echo 1 >"$root/sys/class/backlight/bl/bl_power"
+out=$(OMAMOBILE_DOZED_STOP_AT=600 dozed)
+check "pw-dump failing refuses Doze" '! grep -q LIGHT_DOZE <<<"$out" && grep -q "PipeWire state unreadable" <<<"$out"'
+printf '#!/bin/bash\necho []\n' >"$bin/pw-dump"
+# ---- review round 1218: a ModemManager call that is not over refuses; terminated or no ModemManager don't
+mmstub() {  # $1=NameHasOwner answer, $2=call State (empty: get-property fails)
+  cat >"$bin/busctl" <<EOF2
+#!/bin/bash
+case "\$*" in
+  *NameHasOwner*) [[ "$1" == fail ]] && exit 1; echo '{"type":"b","data":[$1]}' ;;
+  *GetManagedObjects*) echo '{"data":[{"/org/freedesktop/ModemManager1/Modem/0":{"org.freedesktop.ModemManager1.Modem.Voice":{"Calls":{"type":"ao","data":["/org/freedesktop/ModemManager1/Call/3"]}}}}]}' ;;
+  *get-property*Call/3*) [[ -n "$2" ]] && echo "i $2" || exit 1 ;;
+  *) echo '{"data":[[]]}' ;;
+esac
+EOF2
+  chmod +x "$bin/busctl"; }
+callrun() { rm -rf "$root/run"; : >"$st/frozen"; echo 0 >"$root/clock"; echo 1 >"$root/sys/class/backlight/bl/bl_power"; rm -f "$st/screen-on-at"
+  out=$(OMAMOBILE_DOZED_STOP_AT=600 dozed); }
+for cs in 0 1 2 3 4 5 6; do mmstub true $cs; callrun
+  check "call state $cs refuses Doze, nothing frozen" '! grep -q LIGHT_DOZE <<<"$out" && grep -q "a call is on (3)" <<<"$out" && [[ ! -s $st/frozen ]]'; done
+mmstub true 7; callrun; check "a terminated call does not refuse" 'grep -q LIGHT_DOZE <<<"$out"'
+mmstub false 4; callrun; check "no ModemManager on the bus does not refuse" 'grep -q LIGHT_DOZE <<<"$out"'
+mmstub fail 4; callrun; check "a failing NameHasOwner refuses" '! grep -q LIGHT_DOZE <<<"$out" && grep -q "call state unreadable" <<<"$out"'
+mmstub '"x"' 4; callrun; check "an unexpected NameHasOwner answer refuses" '! grep -q LIGHT_DOZE <<<"$out" && grep -q "call state unreadable" <<<"$out"'
+mmstub true ""; callrun; check "an unreadable call state refuses" '! grep -q LIGHT_DOZE <<<"$out" && grep -q "call state unreadable" <<<"$out"'
+# a call starting while LIGHT thaws what was frozen
+cat >"$bin/busctl" <<EOF2
+#!/bin/bash
+case "\$*" in
+  *NameHasOwner*) echo '{"type":"b","data":[true]}' ;;
+  *GetManagedObjects*) [[ \$(<$root/clock) -ge 420 ]] && c='"/org/freedesktop/ModemManager1/Call/3"' || c=
+    echo "{\"data\":[{\"/m/0\":{\"org.freedesktop.ModemManager1.Modem.Voice\":{\"Calls\":{\"type\":\"ao\",\"data\":[\$c]}}}}]}" ;;
+  *get-property*) echo "i 3" ;;
+  *) echo '{"data":[[]]}' ;;
+esac
+EOF2
+chmod +x "$bin/busctl"; callrun
+check "an incoming call during LIGHT thaws every app" 'grep -q "froze app-foo.scope" <<<"$out" && grep -q "exit (a call is on (3))" <<<"$out" && [[ ! -s $st/frozen ]]'
+busstub '{"data":[[]]}'; chmod +x "$bin/busctl"
+# ---- the Stevia keyboard in a compositor-launched scope is never frozen (by comm)
+mkdir -p "$root/proc/77"; echo phosh-osk-stevi >"$root/proc/77/comm"; echo 77 >"$root/sys/fs/cgroup/user.slice/app.slice/app-foo.scope/cgroup.procs"
+callrun
+check "a scope running phosh-osk-stevia is never frozen" '! grep -q "froze app-foo.scope" <<<"$out" && grep -q "froze app-bar.service" <<<"$out"'
+: >"$root/sys/fs/cgroup/user.slice/app.slice/app-foo.scope/cgroup.procs"; rm -rf "$root/proc/77"
+
 # ---- the wrapper refuses to run itself
 w=$(OMAMOBILE_SUPERWHISPER_REAL=$here/lib/superwhisper-thaw "$here/lib/superwhisper-thaw" status 2>&1); rc=$?
 check "the wrapper linked in place of the real binary stops" '[[ $rc == 127 && $w == *"in place of the real"* ]]'

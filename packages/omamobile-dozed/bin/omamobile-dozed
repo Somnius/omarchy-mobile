@@ -103,7 +103,36 @@ playing() {
   a=$(to pactl list short sinks 2>/dev/null) && b=$(to pactl list short sources 2>/dev/null) ||
     { echo "(audio state unreadable)"; return; }
   { echo "$a"; awk -F'\t' '$2 !~ /\.monitor$/' <<<"$b"
-  } | awk -F'\t' '$NF == "RUNNING" { print $2; exit }'
+  } | awk -F'\t' '$NF == "RUNNING" { print $2; exit }' | grep . && return
+  # a client stream PipeWire is running (a sink can show IDLE while a stream starts, and Bluetooth sinks too)
+  a=$(to pw-dump 2>/dev/null) && [[ -n $a ]] || { echo "(PipeWire state unreadable)"; return; }
+  to jq -r 'first(.[] | select(.type == "PipeWire:Interface:Node" and .info.state == "running" and
+      ((.info.props["media.class"] // "") | test("^Stream/(Output|Input)/Audio"))) |
+      (.info.props as $p | [$p["application.name"], $p["node.name"]] | map(select(type == "string" and . != "")) | .[0] // "stream")) // empty' <<<"$a" 2>/dev/null ||
+    echo "(PipeWire state unreadable)"
+}
+# a voice call in ModemManager that is not over (dialing, ringing, active, held, waiting). No ModemManager on
+# the bus means no calls; a ModemManager whose calls can't be read refuses.
+in_call() {
+  local j c s p
+  j=$(to busctl --system --json=short call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus \
+      NameHasOwner s org.freedesktop.ModemManager1 2>/dev/null) || { echo "(call state unreadable)"; return; }
+  case $(to jq -r '.data[0]' <<<"$j" 2>/dev/null) in
+    false) return 0 ;;
+    true) ;;
+    *) echo "(call state unreadable)"; return ;;
+  esac
+  j=$(to busctl --system --json=short call org.freedesktop.ModemManager1 /org/freedesktop/ModemManager1 \
+      org.freedesktop.DBus.ObjectManager GetManagedObjects 2>/dev/null) || { echo "(call state unreadable)"; return; }
+  c=$(to jq -r '.data[0][]["org.freedesktop.ModemManager1.Modem.Voice"].Calls.data[]?' <<<"$j" 2>/dev/null) ||
+    { echo "(call state unreadable)"; return; }
+  while IFS= read -r p; do
+    [[ -n $p ]] || continue
+    s=$(to busctl --system get-property org.freedesktop.ModemManager1 "$p" org.freedesktop.ModemManager1.Call State 2>/dev/null) ||
+      { echo "(call state unreadable)"; return; }
+    # MMCallState 7 is terminated; 1 dialing .. 6 waiting, 0 unknown and anything unexpected refuse
+    [[ $s == 'i 7' ]] || { echo "${p##*/}"; return; }
+  done <<<"$c"
 }
 # ---------------------------------------------------------------------------
 
@@ -132,7 +161,7 @@ light_only() {
   return 1
 }
 
-# $1=full adds the forking checks (ss, busctl, pactl); cheap otherwise.
+# $1=full adds the forking checks (ss, busctl, pactl, pw-dump); cheap otherwise.
 refusal() {
   local who
   enabled || { echo "the omamobile-doze toggle is off"; return 0; }
@@ -144,6 +173,7 @@ refusal() {
   [[ $plugged_doze == 1 ]] || ! ssh_open || { echo "an SSH session is open"; return 0; }
   [[ $plugged_doze == 1 ]] || ! charger_hold || { echo "an inhibitor is held (omamobile-charger)"; return 0; }
   who=$(blockers | sed -n 1p); [[ -n $who ]] && { echo "an inhibitor is held ($who)"; return 0; }
+  who=$(in_call); [[ -n $who ]] && { echo "a call is on ($who)"; return 0; }
   who=$(playing); [[ -n $who ]] && { echo "audio is playing ($who)"; return 0; }
   return 1
 }
