@@ -5,7 +5,8 @@
 #include <QStringList>
 #include <QHash>
 
-// Runs the source-owned backend scripts (display, charge, pin) with a fixed argument list and no shell. Pages call run();
+// Runs the source-owned backend scripts (display, charge, accessibility, pin; the table at the top of
+// actionrunner.cpp) with a fixed argument list and no shell. Pages call run();
 // the JSON the script prints comes back through finished(), always from the event loop and never before run()
 // has returned its id. The PIN page passes its input on stdin only; it is never an argument and never logged.
 class ActionRunner : public QObject {

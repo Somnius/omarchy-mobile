@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "actionrunner.h"
 #include <QDir>
+#include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMetaObject>
@@ -8,6 +9,29 @@
 #include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QTimer>
+
+namespace {
+// One row per backend tool: how many arguments it takes, how much of its stdout is read, and when it is killed.
+// A page that needs more output or more time adds its own row (or a verb in slowVerbs) instead of a case in run().
+struct ToolLimits {
+    int maxArgs = 3;
+    qsizetype maxOutput = 4096;    // bytes of stdout read; the rest is dropped
+    int timeoutMs = 20000;         // killed after this
+    QHash<QString, int> slowVerbs; // first argument -> its own timeout in ms
+};
+
+const QHash<QString, ToolLimits> &toolLimits() {
+    static const QHash<QString, ToolLimits> table = {
+        {"display", {}},
+        {"charge", {}},
+        {"accessibility", {}},
+        // A PIN change is never cut short early: omamobile-set-pin waits up to 15 s for each of passwd's
+        // prompts and 60 s after the retype, and decides itself what to say when that runs out.
+        {"pin", {3, 4096, 20000, {{"change", 150000}}}},
+    };
+    return table;
+}
+} // namespace
 
 // finished() is always emitted from the event loop, never before run() has returned its id.
 void ActionRunner::post(const QString &tool, const QStringList &args, const QVariantMap &result, int id) {
@@ -25,10 +49,12 @@ void ActionRunner::done(const QString &tool, const QStringList &args, const QVar
 
 int ActionRunner::run(const QString &tool, const QStringList &args, const QString &input) {
     static const QRegularExpression word("\\A[a-z0-9]{1,16}\\z");
-    static const QStringList tools = {"display", "charge", "pin"};
     const int id = ++m_next;
     auto fail = [this, &tool, &args, id](const QString &why) { post(tool, args, {{"error", why}}, id); return id; };
-    if (!tools.contains(tool) || args.size() > 3) return fail("unknown action");
+    const auto row = toolLimits().constFind(tool);
+    if (row == toolLimits().constEnd() || args.size() > row->maxArgs) return fail("unknown action");
+    const ToolLimits &lim = *row;
+    const int timeoutMs = args.isEmpty() ? lim.timeoutMs : lim.slowVerbs.value(args.first(), lim.timeoutMs);
     for (const auto &a : args) if (!word.match(a).hasMatch()) return fail("bad argument");
     // three PINs of omamobile-set-pin's 512 bytes at most, and their newlines
     if (input.size() > 3 * 513) return fail("input too long");
@@ -47,8 +73,9 @@ int ActionRunner::run(const QString &tool, const QStringList &args, const QStrin
     p->setProcessEnvironment(env);
     p->setProgram("/usr/bin/bash");
     p->setArguments(QStringList{"-p", dir + "/" + tool + ".sh"} + args);
-    connect(p, &QProcess::finished, this, [this, p, tool, args, id](int code, QProcess::ExitStatus st) {
-        const auto raw = p->readAllStandardOutput().left(4096);
+    const qsizetype maxOutput = lim.maxOutput;
+    connect(p, &QProcess::finished, this, [this, p, tool, args, id, maxOutput](int code, QProcess::ExitStatus st) {
+        const auto raw = p->readAllStandardOutput().left(maxOutput);
         p->readAllStandardError();
         auto obj = QJsonDocument::fromJson(raw).object();
         if ((obj.isEmpty() || st != QProcess::NormalExit) && tool == "pin" && args.value(0) == "change")
@@ -64,8 +91,6 @@ int ActionRunner::run(const QString &tool, const QStringList &args, const QStrin
     p->start();
     if (!input.isEmpty()) p->write(input.toUtf8());
     p->closeWriteChannel();
-    // A PIN change is never cut short by the runner: omamobile-set-pin waits up to 15 s for each of passwd's
-    // prompts and 60 s after the retype, and decides itself what to say when that runs out.
-    QTimer::singleShot(tool == "pin" && args.value(0) == "change" ? 150000 : 20000, p, [p] { if (p->state() != QProcess::NotRunning) p->kill(); });
+    QTimer::singleShot(timeoutMs, p, [p] { if (p->state() != QProcess::NotRunning) p->kill(); });
     return id;
 }

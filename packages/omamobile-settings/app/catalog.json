@@ -18,6 +18,13 @@
         "requires": "charge"
       },
       {
+        "id": "accessibility",
+        "title": "Accessibility",
+        "detail": "Text size and animations",
+        "icon": "display",
+        "page": "accessibility"
+      },
+      {
         "id": "pin",
         "title": "Change PIN",
         "detail": "The lock screen PIN",
@@ -43,6 +50,10 @@
   },
   "battery": {
     "title": "Battery",
+    "rows": []
+  },
+  "accessibility": {
+    "title": "Accessibility",
     "rows": []
   },
   "pin": {
