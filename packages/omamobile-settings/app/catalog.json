@@ -26,6 +26,13 @@
         "requires": "haptics"
       },
       {
+        "id": "accessibility",
+        "title": "Accessibility",
+        "detail": "Text size and animations",
+        "icon": "display",
+        "page": "accessibility"
+      },
+      {
         "id": "about",
         "title": "About this device",
         "detail": "System, software and storage",
@@ -48,6 +55,10 @@
   },
   "haptics": {
     "title": "Keyboard haptics",
+    "rows": []
+  },
+  "accessibility": {
+    "title": "Accessibility",
     "rows": []
   }
 }
