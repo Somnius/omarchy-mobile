@@ -18,6 +18,13 @@
         "requires": "charge"
       },
       {
+        "id": "accessibility",
+        "title": "Accessibility",
+        "detail": "Text size and animations",
+        "icon": "display",
+        "page": "accessibility"
+      },
+      {
         "id": "apps",
         "title": "Apps",
         "detail": "Installed apps, open them, package and version",
@@ -43,6 +50,10 @@
   },
   "battery": {
     "title": "Battery",
+    "rows": []
+  },
+  "accessibility": {
+    "title": "Accessibility",
     "rows": []
   },
   "apps": {

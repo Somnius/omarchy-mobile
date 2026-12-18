@@ -36,6 +36,11 @@ private slots:
                        "  info) printf '{\"id\":\"%s\",\"name\":\"B\",\"icon\":\"b\",\"path\":\"/x\",\"package\":\"bpkg\",\"version\":\"1-1\",\"size\":\"1.0 MiB\"}\\n' \"$2\" ;;\n"
                        "  *) printf '{\"args\":\"%s\"}\\n' \"$*\" ;;\n"
                        "esac\n");
+            QFile a(stubs(it.key()) + "/accessibility.sh");
+            QVERIFY(a.open(QIODevice::WriteOnly));
+            a.write(it.key() == "on"
+                ? "printf '%s\\n' '{\"text\":{\"available\":true,\"size\":14,\"sizes\":[12,14,16,18]},\"animations\":{\"available\":true,\"on\":false}}'\n"
+                : "printf '%s\\n' '{\"text\":{\"available\":false},\"animations\":{\"available\":false}}'\n");
         }
         // "rec": a charger that starts with no limit, takes every set, and logs each call's arguments
         QVERIFY(QDir(m_stubs.path()).mkpath("rec"));
@@ -196,6 +201,43 @@ private slots:
         QVERIFY(!page->property("canGoBack").toBool());
         QVERIFY(QMetaObject::invokeMethod(window, "goBack"));   // the list goes back to the root
         QCOMPARE(backend.page(), QString("root"));
+    }
+    void accessibilityPageGoesBackToRoot() {
+        Backend backend;
+        backend.setBackendDir(stubs("off"));
+        QVERIFY(backend.navigate("accessibility"));
+        QCOMPARE(backend.page(), QString("accessibility"));
+        backend.back();
+        QCOMPARE(backend.page(), QString("root"));
+        backend.search("Accessibility");
+        QCOMPARE(backend.rows().size(), 1);
+        QCOMPARE(backend.rows().first().toMap()["id"].toString(), QString("accessibility"));
+    }
+    void accessibilityPageShowsTheBackendAnswer_data() {
+        QTest::addColumn<QString>("stub");
+        QTest::newRow("available") << "on";
+        QTest::newRow("not available") << "off";
+    }
+    void accessibilityPageShowsTheBackendAnswer() {
+        QFETCH(QString, stub);
+        ActionRunner runner;
+        runner.setBackendDir(stubs(stub));
+        Backend backend; // outlives the engine: the style singleton reads it until the engine goes
+        backend.setBackendDir(stubs(stub));
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("actions", &runner);
+        QQmlComponent component(&engine, QUrl("qrc:/AccessibilityPage.qml"));
+        std::unique_ptr<QObject> page(component.create());
+        QVERIFY2(page, qPrintable(component.errorString()));
+        // the page runs `accessibility get` through the runner (the stub, not an installed backend) and shows its answer
+        QTRY_VERIFY(!page->property("busy").toBool());
+        QCOMPARE(page->property("textAvailable").toBool(), stub == "on");
+        QCOMPARE(page->property("animAvailable").toBool(), stub == "on");
+        if (stub == "on") {
+            QCOMPARE(page->property("textSize").toInt(), 14);
+            QCOMPARE(page->property("anim").toString(), QString("off"));
+        }
     }
     void runnerKnowsChargeAndRejectsOthers() {
         ActionRunner runner;
@@ -482,8 +524,9 @@ private slots:
 
     }
 private:
-    // Stand-ins for backends/charge.sh and backends/apps.sh, so no test reads a backend installed on the host: "on"
-    // answers like a phone with a declared charge limit, "off" like any other; both answer the same two apps.
+    // Stand-ins for backends/charge.sh, backends/accessibility.sh and backends/apps.sh, so no test reads a backend
+    // installed on the host: "on" answers like a phone with a declared charge limit and both Omarchy accessibility
+    // commands, "off" like one with neither; both answer the same two apps.
     QString stubs(const QString &name) const { return m_stubs.filePath(name); }
     QTemporaryDir m_stubs;
 };
