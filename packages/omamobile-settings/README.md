@@ -42,7 +42,12 @@ derekross/linux-omamobile#266. omamobile-device-cheetah declares
 `max77759-charger` too (0.1.63): the Pixel 7 Pro loads the charger at boot,
 so its row appears on the first kernel release with #266.
 
-A third page, Security & privacy, turns the UFW firewall on or off and shows the SSH server. The page runs
+A third page, Accessibility, sets the text size (12, 14, 16 or 18 px) and turns animations on or off, each through
+Omarchy's own command: `omarchy-display-text-size` (the shell's font base-size, GTK's text-scaling-factor and the
+terminals' font size) and `omarchy-hyprland-toggle no-animations` (also blur and shadows; Hyprland reloads). The page
+runs `backends/accessibility.sh`, which reads the size back from `~/.config/omarchy/shell.toml` and the animations from
+the running Hyprland, and puts the flag back when Hyprland didn't take it (with no running Hyprland it keeps the flag for the next start and says so). A control whose command is missing isn't shown.
+A fourth page, Security & privacy, turns the UFW firewall on or off and shows the SSH server. The page runs
 `backends/security.sh`, which reads `ENABLED=` in `/etc/ufw/ufw.conf`, the port 22 rules in `/etc/ufw/user.rules` and
 `user6.rules` (read only; `ufw status` needs root and is not called) and `systemctl is-active|is-enabled` for
 `sshd.service` and `omamobile-hotspot.service`. A switch starts `omamobile-firewall@on|off.service`, which runs
@@ -79,7 +84,7 @@ the implemented detail page directly.
 
 The application reads the current theme's colors.toml and observes atomic theme
 replacements. Rounded corners follow Hyprland's read-only decoration:rounding
-option. Apart from the Display page's live refresh rate it does not change compositor settings. A session D-Bus service handles
+option. Apart from the Display page's live refresh rate and the Accessibility page's animations switch (Omarchy's own toggle, which reloads Hyprland) it does not change compositor settings. A session D-Bus service handles
 repeat launches.
 
 Copyright 2026 Marsel Nenaj, MIT; see LICENSE. Extracted from my own native

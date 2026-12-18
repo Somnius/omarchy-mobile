@@ -18,6 +18,13 @@
         "requires": "charge"
       },
       {
+        "id": "accessibility",
+        "title": "Accessibility",
+        "detail": "Text size and animations",
+        "icon": "display",
+        "page": "accessibility"
+      },
+      {
         "id": "connected",
         "title": "Connected devices",
         "detail": "NFC",
@@ -50,6 +57,10 @@
   },
   "battery": {
     "title": "Battery",
+    "rows": []
+  },
+  "accessibility": {
+    "title": "Accessibility",
     "rows": []
   },
   "security": {
