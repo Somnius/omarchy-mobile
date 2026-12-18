@@ -544,6 +544,13 @@ newboot; DEV=husky pf && fail "husky: a stale mark with a changed trusty_persist
 cmp -s "$S/provenance" "$t/prov.keep" && [[ -e $S/tdp-in-use ]] || fail "husky: that refusal leaves record and mark"
 cp "$t/sda8.keep" "$t/p/dev/sda8"; chmod 0444 "$t/p/dev/sda8"
 f2fs_clean "stale mark, changed trusty_persist"
+# a changed tdp.img older than the mark (put back by hand) is refused
+touch -d '-1 hour' "$S/tdp.img"; cp "$S/provenance" "$t/prov.keep"
+newboot; DEV=husky pf && fail "husky: a changed tdp.img older than the mark is refused"
+grep -c 'not newer than the in-use mark' "$t/out" >/dev/null || { cat "$t/out"; fail "husky: says tdp.img is older than the mark"; }
+cmp -s "$S/provenance" "$t/prov.keep" && [[ -e $S/tdp-in-use ]] || fail "husky: the older-copy refusal leaves record and mark"
+f2fs_clean "older than the mark"
+touch "$S/tdp.img"
 newboot; DEV=husky pf || { cat "$t/out"; fail "husky: a run that never stopped cleanly is adopted"; }
 grep -c 'never stopped cleanly' "$t/out" >/dev/null || fail "husky: says it adopted an unclean run"
 [[ $(rec tdp.img) == "$(sha256sum < "$S/tdp.img" | cut -d' ' -f1)" && $(rec trusty_persist) == "$tprec" ]] || fail "husky: the unclean run recorded"

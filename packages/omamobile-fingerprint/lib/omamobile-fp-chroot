@@ -744,9 +744,20 @@ tdp_guard_part() {
     # Changed by our own last run that never reached a clean stop (a hang,
     # a forced restart): its in-use mark is still there. Adopted once
     # trusty_persist is checked below. Without the mark, something else
-    # wrote tdp.img while no run of ours had it: refuse.
+    # wrote tdp.img while no run of ours had it: refuse. With it, tdp.img
+    # must also be newer than the mark (set just before the proxy): an
+    # older copy put back by hand keeps its old mtime and is refused (a
+    # copy made without -p gets a new mtime, so this is a check, not proof).
+    # It fails closed: a clock stepped back after the mark, or a new mtime
+    # lost in a hang (lazytime, no flush), refuses an honest run; adopt-tdp
+    # (no mtime check) is the way out then.
+    # A run that hung mid-write leaves the mark and whatever Trusty had
+    # written by then; that is adopted as is (nothing here checks Trusty's
+    # own format, only that a run of ours had the file).
     [[ -f $TDP_INUSE ]] ||
       refuse "$STATE/tdp.img changed since the record (sha256 ${got:0:16}, recorded ${want:0:16}) and no fingerprint run of ours is marked as having had it open. Refusing to start: ask (FINGERPRINT-PLAN F19)"
+    [[ $STATE/tdp.img -nt $TDP_INUSE ]] ||
+      refuse "$STATE/tdp.img changed since the record (sha256 ${got:0:16}, recorded ${want:0:16}) but is not newer than the in-use mark ($TDP_INUSE): not written by that run. Refusing to start: ask (FINGERPRINT-PLAN F19)"
     adopt=$got
   fi
   p=$(ro_part persist)

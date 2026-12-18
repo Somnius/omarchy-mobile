@@ -22,6 +22,14 @@ is root's RPMB consent: without `/var/lib/omamobile-fp/rpmb-consent`
 cleanly before loading anything, with off-reason `no-consent`. A disabled
 sensor node only stops the HAL stage; it does not stop storageproxyd.
 
+husky's runs write `tdp.img`: stop records its new hash, and a run that
+never stopped cleanly leaves an in-use mark, so the next start adopts the
+change if `tdp.img` is newer than the mark and `trusty_persist` still matches.
+A `tdp.img` from our own runs before the mark existed is adopted by hand with
+`omamobile-fp-chroot adopt-tdp --linux-wrote-it` (root, with `omamobile-fp`
+masked and a reboot first; see the package README). Only if this phone's
+`tdp.img` was written by our own fingerprint runs, never by anything else.
+
 husky also has no modprobe.d file blacklisting `sg` and `goodix_fp` like
 panther's and cheetah's (`omamobile-device-*/vendor/modprobe.d/omamobile-fingerprint.conf`).
 Whether husky's kernel builds `goodix_fp` at all is unknown.
