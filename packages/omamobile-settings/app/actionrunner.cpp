@@ -26,7 +26,7 @@ const QHash<QString, ToolLimits> &toolLimits() {
         {"charge", {}},
         {"accessibility", {}},
         // the Apps list can be up to 64 KiB (backends/apps.sh cuts it below that)
-        {"apps", {2, 65536}},
+        {"apps", {2, 65536, 20000, {}}},
     };
     return table;
 }
