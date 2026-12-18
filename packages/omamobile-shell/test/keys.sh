@@ -155,7 +155,12 @@ grep -q EPOCHREALTIME "$here/bin/omamobile-keys" && fail "flash: the wait's cloc
 grep -q '%[0-9]N' "$here/bin/omamobile-keys" && fail "flash: the wait's clock doesn't use date's %3N"
 took=$(( ($(date +%s%N) - start) / 1000000 ))
 grep -q "brightnessctl -q -d panel set 2083" "$log" || fail "flash: with a panel that never goes off the brightness still goes back"
-(( took >= 900 && took < 2500 )) || fail "flash: with a panel that never goes off the wait lasts about 1 s ($took ms)"
+# The bound covers two runs of the key script too: under qemu-user (arm64 builds
+# on x86, where this shell's cmdline starts with qemu-aarch64) this case
+# took 2.7 s in all, measured, so only there the ceiling is wider. The 900 ms floor stays.
+max=2500
+[[ $(tr '\0' ' ' 2>/dev/null </proc/$$/cmdline) =~ ^/[^\ ]*/qemu-aarch64(-static)?\  ]] && max=5000
+(( took >= 900 && took < max )) || fail "flash: with a panel that never goes off the wait lasts about 1 s ($took ms)"
 # No panel files at all (another machine): Hyprland's answer is all there is.
 rm -rf "$t/sys/class/drm/card0-DSI-1" "$t/sys/class/backlight/panel"; : >"$t/async-off"
 reset; start=$(date +%s%N); keys power-down; keys power-up
