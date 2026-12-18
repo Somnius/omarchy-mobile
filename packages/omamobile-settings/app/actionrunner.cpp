@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "actionrunner.h"
 #include <QDir>
+#include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMetaObject>
@@ -8,6 +9,33 @@
 #include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QTimer>
+
+namespace {
+// One row per backend tool: how many arguments it takes, how much of its stdout is read, and when it is killed.
+// A page that needs more output or more time adds its own row (or a verb in slowVerbs) instead of a case in run().
+struct ToolLimits {
+    int maxArgs = 3;
+    qsizetype maxOutput = 4096;    // bytes of stdout read; the rest is dropped
+    int timeoutMs = 20000;         // killed after this
+    QHash<QString, int> slowVerbs; // first argument -> its own timeout in ms
+    bool appIdArg = false;         // the second argument is a desktop ID, not a plain word
+    QString extraArgVerb;          // the one verb that takes one argument more than maxArgs
+};
+
+const QHash<QString, ToolLimits> &toolLimits() {
+    static const QHash<QString, ToolLimits> table = {
+        {"display", {}},
+        {"charge", {}},
+        {"accessibility", {}},
+        // the Apps list can be up to 64 KiB (backends/apps.sh cuts it below that)
+        {"apps", {2, 65536, 20000, {}, true}},
+        // appmgr: state reads pacman's database, stop waits for the app's units to end; policy alone takes a third
+        // argument (ID and a policy word)
+        {"appmgr", {2, 4096, 60000, {}, true, "policy"}},
+    };
+    return table;
+}
+} // namespace
 
 // finished() is always emitted from the event loop, never before run() has returned its id.
 void ActionRunner::post(const QString &tool, const QVariantMap &result, int id) {
@@ -19,16 +47,18 @@ int ActionRunner::run(const QString &tool, const QStringList &args) {
     // an app's desktop ID (org.foo.Bar, foo-bar): no slash, no leading dot or dash, no ".." (the backend checks it again
     // and only matches it against the IDs it scans; it never builds a path from it)
     static const QRegularExpression appId("\\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\\z");
-    static const QStringList tools = {"display", "charge", "apps", "appmgr"};
     const int id = ++m_next;
     auto fail = [this, &tool, id](const QString &why) { post(tool, {{"error", why}}, id); return id; };
-    // appmgr takes a third argument only for policy (ID and a policy word)
-    const qsizetype most = tool == "apps" ? 2 : tool == "appmgr" ? (args.value(0) == QLatin1String("policy") ? 3 : 2) : 3;
-    if (!tools.contains(tool) || args.size() > most) return fail("unknown action");
+    const auto row = toolLimits().constFind(tool);
+    if (row == toolLimits().constEnd()) return fail("unknown action");
+    const ToolLimits &lim = *row;
+    const bool extra = !lim.extraArgVerb.isEmpty() && args.value(0) == lim.extraArgVerb;
+    if (args.size() > lim.maxArgs + (extra ? 1 : 0)) return fail("unknown action");
+    const int timeoutMs = args.isEmpty() ? lim.timeoutMs : lim.slowVerbs.value(args.first(), lim.timeoutMs);
     for (qsizetype i = 0; i < args.size(); ++i) {
         const QString &a = args.at(i);
         // apps, appmgr: the verb is a word, the second argument a desktop ID (appmgr policy's third: a policy word)
-        const bool ok = ((tool == "apps" || tool == "appmgr") && i == 1) ? appId.match(a).hasMatch() && !a.contains(QLatin1String("..")) : word.match(a).hasMatch();
+        const bool ok = (lim.appIdArg && i == 1) ? appId.match(a).hasMatch() && !a.contains(QLatin1String("..")) : word.match(a).hasMatch();
         if (!ok) return fail("bad argument");
     }
     auto *p = new QProcess(this);
@@ -39,9 +69,9 @@ int ActionRunner::run(const QString &tool, const QStringList &args) {
     p->setProcessEnvironment(env);
     p->setProgram("/usr/bin/bash");
     p->setArguments(QStringList{m_dir + "/" + tool + ".sh"} + args);
-    connect(p, &QProcess::finished, this, [this, p, tool, id](int code, QProcess::ExitStatus st) {
-        // the Apps list can be up to 64 KiB (backends/apps.sh cuts it below that); every other answer is small
-        const auto raw = p->readAllStandardOutput().left(tool == "apps" ? 65536 : 4096);
+    const qsizetype maxOutput = lim.maxOutput;
+    connect(p, &QProcess::finished, this, [this, p, tool, id, maxOutput](int code, QProcess::ExitStatus st) {
+        const auto raw = p->readAllStandardOutput().left(maxOutput);
         p->readAllStandardError();
         auto obj = QJsonDocument::fromJson(raw).object();
         if (obj.isEmpty() || st != QProcess::NormalExit)
@@ -54,7 +84,6 @@ int ActionRunner::run(const QString &tool, const QStringList &args) {
     });
     p->start();
     p->closeWriteChannel();
-    // appmgr: state reads pacman's database, stop waits for the app's units to end
-    QTimer::singleShot(tool == "appmgr" ? 60000 : 20000, p, [p] { if (p->state() != QProcess::NotRunning) p->kill(); });
+    QTimer::singleShot(timeoutMs, p, [p] { if (p->state() != QProcess::NotRunning) p->kill(); });
     return id;
 }
