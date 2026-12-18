@@ -576,6 +576,9 @@ Item {
   // reads the state files again.
   function switchPrivacy(kind, on) {
     if (privacyWrite.running) return
+    // Close the sheet first, as the NFC tile does: the PIN prompt would
+    // open behind quick settings otherwise.
+    root.dismiss()
     privacyWrite.kind = kind
     privacyWrite.command = ["timeout", "122", "systemctl", "start", "omamobile-privacy@" + kind + "-" + (on ? "on" : "off") + ".service"]
     privacyWrite.running = true
