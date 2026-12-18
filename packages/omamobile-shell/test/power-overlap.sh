@@ -14,6 +14,7 @@ STUB
 cat >"$t/bin/omarchy-shell" <<'STUB'
 #!/bin/bash
 [[ $2 == isLocked ]] && echo false
+[[ $1 == lock && $2 == status ]] && sleep "${STATUS_DELAY:-0}"
 exit 0
 STUB
 cat >"$t/bin/omarchy-hw-display" <<'STUB'
@@ -99,3 +100,19 @@ keys power-down; sleep 0.1; keys power-up
   echo 'not ok - power key failed to recover after lock release' >&2; exit 1;
 }
 echo 'ok - blocked press is dropped after five seconds; next press works after release'
+
+# A slow lock status must not stretch the wait for a secure lock: it is
+# bounded by the clock (3 s), not by 30 polls (30 x 0.4 s here = 12 s).
+rm -rf "$t/run/omamobile-keys"
+echo 512 >"$t/brightness"; echo true >"$t/dpms"
+export LOCK_DELAY=0 STATUS_DELAY=0.3
+keys power-down; sleep 0.1
+start=$(ms)
+keys power-up
+elapsed=$(( $(ms) - start ))
+unset LOCK_DELAY STATUS_DELAY
+if [[ $elapsed -lt 3000 || $elapsed -ge 7000 || $(cat "$t/dpms") != false ]]; then
+  echo "not ok - lock wait with a slow status took ${elapsed} ms" >&2
+  exit 1
+fi
+echo 'ok - the wait for a secure lock is bounded by the clock when lock status is slow'
