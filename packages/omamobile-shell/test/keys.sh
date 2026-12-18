@@ -34,6 +34,11 @@ export PATH="$t/bin:$PATH" XDG_RUNTIME_DIR="$t/run" OMAMOBILE_KEYS_SYSFS="$t/sys
 keys() { bash "$here/bin/omamobile-keys" "$@"; }
 fail() { printf 'not ok - %s\n' "$1" >&2; cat "$log" >&2 2>/dev/null; exit 1; }
 reset() { : >"$log"; rm -rf "$t/run/omamobile-keys"; }
+# Under qemu-user (arm64 builds on x86, where this shell's cmdline starts with
+# qemu-aarch64) every run of the key script is slow, so a few checks below look
+# at what happened instead of how long it took. Native runs keep the timings.
+qemu=
+[[ $(tr '\0' ' ' 2>/dev/null </proc/$$/cmdline) =~ ^/[^\ ]*/qemu-aarch64(-static)?\  ]] && qemu=1
 
 echo foot >"$t/class"; echo false >"$t/locked"
 reset; keys volume-up; [[ $(cat "$log") == "volume raise" ]] || fail "volume up raises the volume"
@@ -42,7 +47,20 @@ reset; keys volume-down; sleep 0.4; [[ $(cat "$log") == "volume lower" ]] || fai
 echo omacam >"$t/class"
 reset; keys volume-up; [[ $(cat "$log") == "omacam --remote shutter" ]] || fail "volume up takes a photo in the camera"
 reset; keys volume-down; sleep 0.4; [[ $(cat "$log") == "omacam --remote shutter" ]] || fail "volume down takes a photo in the camera"
+# Key repeat comes every few tens of ms. Under qemu-user one run of the key script
+# alone takes 0.7-1.6 s (measured), so the repeats land past the 700 ms window and
+# each reads as a fresh press: there a stand-in date steps 100 ms per call instead.
+if [[ $qemu ]]; then
+  mkdir -p "$t/clock"; echo 0 >"$t/clock/n"
+  cat >"$t/clock/date" <<STUB
+#!/bin/bash
+n=\$(<"$t/clock/n"); echo \$((n + 1)) >"$t/clock/n"
+echo \$(( (1700000000000 + n * 100) * 1000000 ))
+STUB
+  chmod +x "$t/clock/date"; PATH="$t/clock:$PATH"
+fi
 reset; keys volume-up; keys volume-up; keys volume-up
+[[ $qemu ]] && PATH=${PATH#"$t/clock:"}
 [[ $(grep -c shutter "$log") == 1 ]] || fail "a held key takes one photo"
 
 echo true >"$t/locked"
@@ -155,22 +173,34 @@ grep -q EPOCHREALTIME "$here/bin/omamobile-keys" && fail "flash: the wait's cloc
 grep -q '%[0-9]N' "$here/bin/omamobile-keys" && fail "flash: the wait's clock doesn't use date's %3N"
 took=$(( ($(date +%s%N) - start) / 1000000 ))
 grep -q "brightnessctl -q -d panel set 2083" "$log" || fail "flash: with a panel that never goes off the brightness still goes back"
-# The bound covers two runs of the key script too: under qemu-user (arm64 builds
-# on x86, where this shell's cmdline starts with qemu-aarch64) this case
+# The bound covers two runs of the key script too: under qemu-user this case
 # took 2.7 s in all, measured, so only there the ceiling is wider. The 900 ms floor stays.
 max=2500
-[[ $(tr '\0' ' ' 2>/dev/null </proc/$$/cmdline) =~ ^/[^\ ]*/qemu-aarch64(-static)?\  ]] && max=5000
+[[ $qemu ]] && max=5000
 (( took >= 900 && took < max )) || fail "flash: with a panel that never goes off the wait lasts about 1 s ($took ms)"
 # No panel files at all (another machine): Hyprland's answer is all there is.
 rm -rf "$t/sys/class/drm/card0-DSI-1" "$t/sys/class/backlight/panel"; : >"$t/async-off"
+# Under qemu-user the two runs of the key script alone take about 2 s, so there a
+# stand-in sleep counts the wait's 50 ms polls instead: none means the first look
+# found the screen off, i.e. Hyprland's word ended the wait at once.
+if [[ $qemu ]]; then
+  mkdir -p "$t/polls"; : >"$t/polls/n"
+  printf '#!/bin/bash\n[[ $1 == 0.05 ]] && echo poll >>"%s"\nexec %s "$@"\n' "$t/polls/n" "$(type -P sleep)" >"$t/polls/sleep"
+  chmod +x "$t/polls/sleep"; PATH="$t/polls:$PATH"
+fi
 reset; start=$(date +%s%N); keys power-down; keys power-up
 took=$(( ($(date +%s%N) - start) / 1000000 ))
+[[ $qemu ]] && PATH=${PATH#"$t/polls:"}
 # The stand-in's delayed half still runs here (its writes fail, the files are
 # gone): give it its 0.4 s before the next case puts the panel files back, or
 # it turns that new panel off behind the test's back.
 sleep 1
 logged "brightnessctl -q -d panel set 2083" || fail "flash: with no panel files the brightness goes back by Hyprland's word"
-(( took < 1500 )) || fail "flash: with no panel files Hyprland's word ends the wait at once, not at the bound ($took ms)"
+if [[ $qemu ]]; then
+  [[ ! -s $t/polls/n ]] || fail "flash: with no panel files Hyprland's word ends the wait at once, not at the bound ($(wc -l <"$t/polls/n") polls, $took ms)"
+else
+  (( took < 1500 )) || fail "flash: with no panel files Hyprland's word ends the wait at once, not at the bound ($took ms)"
+fi
 # A connector that is not connected (a second, unused one) says Off and must not end the wait.
 panel_on; mkdir -p "$t/sys/class/drm/card0-DSI-2"; echo Off >"$t/sys/class/drm/card0-DSI-2/dpms"; echo disconnected >"$t/sys/class/drm/card0-DSI-2/status"; : >"$t/async-off"
 reset; keys power-down; keys power-up; logged "brightnessctl -q -d panel set 2083" || fail "flash: with an unconnected connector the brightness still goes back"
