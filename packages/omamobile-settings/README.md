@@ -41,7 +41,14 @@ until that blacklist is lifted on a kernel with
 derekross/linux-omamobile#266. omamobile-device-cheetah declares
 `max77759-charger` too (0.1.63): the Pixel 7 Pro loads the charger at boot,
 so its row appears on the first kernel release with #266.
-A third page, Ethernet, is for a USB Ethernet adapter (an RTL8153 through
+
+A third page, Accessibility, sets the text size (12, 14, 16 or 18 px) and turns animations on or off, each through
+Omarchy's own command: `omarchy-display-text-size` (the shell's font base-size, GTK's text-scaling-factor and the
+terminals' font size) and `omarchy-hyprland-toggle no-animations` (also blur and shadows; Hyprland reloads). The page
+runs `backends/accessibility.sh`, which reads the size back from `~/.config/omarchy/shell.toml` and the animations from
+the running Hyprland, and puts the flag back when Hyprland didn't take it (with no running Hyprland it keeps the flag for the next start and says so). A control whose command is missing isn't shown.
+
+A fourth page, Ethernet, is for a USB Ethernet adapter (an RTL8153 through
 r8152 on the Pixel 8 Pro, for one). Its row is always on the top level: dimmed
 and closed with "No cable / no adapter" while NetworkManager has no wired
 device, dimmed but open with an adapter and no cable, and otherwise showing
@@ -65,10 +72,9 @@ keep their word-only arguments. The changes go through NetworkManager's own
 polkit rules for the session's user; Settings adds none. Without `nmcli` the
 row stays dimmed.
 
-Omarchy's existing tools continue to provide the other settings changes. Wi-Fi,
-wallpaper, app management and recording controls are separate future
-contributions with their own runtime contracts and tests; this catalog does not
-offer those routes.
+Omarchy's existing tools continue to provide the other settings changes. Wi-Fi, wallpaper, app management and
+recording controls are separate future contributions with their own runtime
+contracts and tests; this catalog does not offer those routes.
 
 Back (Escape, which the phone shell's edge swipe sends, and the Back button)
 leaves a search, then goes up one page. At the top level Escape shows the home
@@ -87,7 +93,7 @@ the implemented detail page directly.
 
 The application reads the current theme's colors.toml and observes atomic theme
 replacements. Rounded corners follow Hyprland's read-only decoration:rounding
-option. Apart from the Display page's live refresh rate it does not change compositor settings. A session D-Bus service handles
+option. Apart from the Display page's live refresh rate and the Accessibility page's animations switch (Omarchy's own toggle, which reloads Hyprland) it does not change compositor settings. A session D-Bus service handles
 repeat launches.
 
 Copyright 2026 Marsel Nenaj, MIT; see LICENSE. Extracted from my own native
