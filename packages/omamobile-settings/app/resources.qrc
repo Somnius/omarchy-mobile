@@ -5,6 +5,7 @@
     <file>AboutPage.qml</file>
     <file>DisplayPage.qml</file>
     <file>BatteryPage.qml</file>
+    <file>AccessibilityPage.qml</file>
     <file>icons/battery.svg</file>
     <file>KeyboardPage.qml</file>
     <file>icons/keyboard.svg</file>

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include "actionrunner.h"
 #include <QDir>
+#include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMetaObject>
@@ -8,6 +9,27 @@
 #include <QProcessEnvironment>
 #include <QRegularExpression>
 #include <QTimer>
+
+namespace {
+// One row per backend tool: how many arguments it takes, how much of its stdout is read, and when it is killed.
+// A page that needs more output or more time adds its own row (or a verb in slowVerbs) instead of a case in run().
+struct ToolLimits {
+    int maxArgs = 3;
+    qsizetype maxOutput = 4096;    // bytes of stdout read; the rest is dropped
+    int timeoutMs = 20000;         // killed after this
+    QHash<QString, int> slowVerbs; // first argument -> its own timeout in ms
+};
+
+const QHash<QString, ToolLimits> &toolLimits() {
+    static const QHash<QString, ToolLimits> table = {
+        {"display", {}},
+        {"charge", {}},
+        {"keyboard", {3, 32768, 20000, {}}}, // the layout list is long
+        {"accessibility", {}},
+    };
+    return table;
+}
+} // namespace
 
 // finished() is always emitted from the event loop, never before run() has returned its id.
 void ActionRunner::post(const QString &tool, const QVariantMap &result, int id) {
@@ -18,10 +40,12 @@ int ActionRunner::run(const QString &tool, const QStringList &args) {
     static const QRegularExpression word("\\A[a-z0-9]{1,16}\\z");
     // keyboard takes layout lists (us,gr:polytonic), and switch-key names (alt_shift, ctrl_shift, caps, default)
     static const QRegularExpression kbdWord("\\A[a-z][A-Za-z0-9_:,-]{0,159}\\z");
-    static const QStringList tools = {"display", "charge", "keyboard"};
     const int id = ++m_next;
     auto fail = [this, &tool, id](const QString &why) { post(tool, {{"error", why}}, id); return id; };
-    if (!tools.contains(tool) || args.size() > 3) return fail("unknown action");
+    const auto row = toolLimits().constFind(tool);
+    if (row == toolLimits().constEnd() || args.size() > row->maxArgs) return fail("unknown action");
+    const ToolLimits &lim = *row;
+    const int timeoutMs = args.isEmpty() ? lim.timeoutMs : lim.slowVerbs.value(args.first(), lim.timeoutMs);
     const auto &allowed = tool == "keyboard" ? kbdWord : word;
     for (const auto &a : args) if (!allowed.match(a).hasMatch()) return fail("bad argument");
     auto *p = new QProcess(this);
@@ -32,8 +56,9 @@ int ActionRunner::run(const QString &tool, const QStringList &args) {
     p->setProcessEnvironment(env);
     p->setProgram("/usr/bin/bash");
     p->setArguments(QStringList{m_dir + "/" + tool + ".sh"} + args);
-    connect(p, &QProcess::finished, this, [this, p, tool, id](int code, QProcess::ExitStatus st) {
-        const auto raw = p->readAllStandardOutput().left(32768);
+    const qsizetype maxOutput = lim.maxOutput;
+    connect(p, &QProcess::finished, this, [this, p, tool, id, maxOutput](int code, QProcess::ExitStatus st) {
+        const auto raw = p->readAllStandardOutput().left(maxOutput);
         p->readAllStandardError();
         auto obj = QJsonDocument::fromJson(raw).object();
         if (obj.isEmpty() || st != QProcess::NormalExit)
@@ -46,6 +71,6 @@ int ActionRunner::run(const QString &tool, const QStringList &args) {
     });
     p->start();
     p->closeWriteChannel();
-    QTimer::singleShot(20000, p, [p] { if (p->state() != QProcess::NotRunning) p->kill(); });
+    QTimer::singleShot(timeoutMs, p, [p] { if (p->state() != QProcess::NotRunning) p->kill(); });
     return id;
 }
