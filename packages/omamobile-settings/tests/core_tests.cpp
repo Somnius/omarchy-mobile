@@ -477,9 +477,9 @@ private slots:
 
     }
 private:
-    // Stand-ins for backends/charge.sh and backends/accessibility.sh, so no test reads a backend installed on the
-    // host: "on" answers like a phone with a declared charge limit and both Omarchy accessibility commands, "off" like
-    // one with neither.
+    // Stand-ins for backends/charge.sh, haptics.sh and accessibility.sh, so no test reads a backend installed on the
+    // host: "on" answers like a phone with a declared charge limit, a usable feedbackd theme and both Omarchy
+    // accessibility commands, "off" like one with none, "nohaptics" like "off" but with the charge limit.
     QString stubs(const QString &name) const { return m_stubs.filePath(name); }
     QTemporaryDir m_stubs;
 };

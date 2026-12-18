@@ -41,6 +41,12 @@ until that blacklist is lifted on a kernel with
 derekross/linux-omamobile#266. omamobile-device-cheetah declares
 `max77759-charger` too (0.1.63): the Pixel 7 Pro loads the charger at boot,
 so its row appears on the first kernel release with #266.
+
+A third page, Accessibility, sets the text size (12, 14, 16 or 18 px) and turns animations on or off, each through
+Omarchy's own command: `omarchy-display-text-size` (the shell's font base-size, GTK's text-scaling-factor and the
+terminals' font size) and `omarchy-hyprland-toggle no-animations` (also blur and shadows; Hyprland reloads). The page
+runs `backends/accessibility.sh`, which reads the size back from `~/.config/omarchy/shell.toml` and the animations from
+the running Hyprland, and puts the flag back when Hyprland didn't take it (with no running Hyprland it keeps the flag for the next start and says so). A control whose command is missing isn't shown.
 A fourth page, Keyboard haptics, sets the pattern
 feedbackd plays for key presses (low: one light tick; medium: a tick, then a 40 ms gap; high: a stronger tick, then the gap; tried by feel on a Pixel 8 Pro); it
 edits the user's feedbackd theme (`~/.config/feedbackd/themes/custom.json`, the
@@ -49,12 +55,6 @@ does not have exactly those two entries is refused before anything changes). It 
 alarms ring as before; changing the level restarts feedbackd, so a ring in progress stops. The row is hidden unless `haptics.sh get` says `available`, the same way as Battery, so a phone without such a theme (or with one that does not have exactly the two key entries) does not show it; if the page is opened anyway it shows a plain
 message and no buttons. That page runs
 `backends/haptics.sh` through the same runner.
-
-A third page, Accessibility, sets the text size (12, 14, 16 or 18 px) and turns animations on or off, each through
-Omarchy's own command: `omarchy-display-text-size` (the shell's font base-size, GTK's text-scaling-factor and the
-terminals' font size) and `omarchy-hyprland-toggle no-animations` (also blur and shadows; Hyprland reloads). The page
-runs `backends/accessibility.sh`, which reads the size back from `~/.config/omarchy/shell.toml` and the animations from
-the running Hyprland, and puts the flag back when Hyprland didn't take it (with no running Hyprland it keeps the flag for the next start and says so). A control whose command is missing isn't shown.
 Omarchy's existing tools continue to provide the other settings changes. Network, wallpaper, app management and
 recording controls are separate future contributions with their own runtime
 contracts and tests; this catalog does not offer those routes.
