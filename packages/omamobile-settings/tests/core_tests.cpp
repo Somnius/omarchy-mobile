@@ -32,6 +32,11 @@ private slots:
             sec.write(it.key() == "on"
                 ? "printf '{\"firewall\":\"off\",\"ssh_active\":\"active\",\"ssh_enabled\":\"enabled\",\"ssh_allowed\":[\"USB\"],\"usb_ssh_rule\":true,\"hotspot\":false,\"can_enable\":true,\"why\":\"\",\"args\":\"%s\"}\\n' \"$*\"\n"
                 : "printf '%s\\n' '{\"firewall\":\"not installed\",\"ssh_active\":\"inactive\",\"ssh_enabled\":\"disabled\",\"ssh_allowed\":[],\"usb_ssh_rule\":false,\"hotspot\":false,\"can_enable\":false,\"why\":\"UFW is not installed.\"}'\n");
+            QFile a(stubs(it.key()) + "/accessibility.sh");
+            QVERIFY(a.open(QIODevice::WriteOnly));
+            a.write(it.key() == "on"
+                ? "printf '%s\\n' '{\"text\":{\"available\":true,\"size\":14,\"sizes\":[12,14,16,18]},\"animations\":{\"available\":true,\"on\":false}}'\n"
+                : "printf '%s\\n' '{\"text\":{\"available\":false},\"animations\":{\"available\":false}}'\n");
         }
         // "rec": a charger that starts with no limit, takes every set, and logs each call's arguments
         QVERIFY(QDir(m_stubs.path()).mkpath("rec"));
@@ -44,22 +49,22 @@ private slots:
     void probeShowsTheBatteryRowOnlyWhenTheBackendSaysAvailable() {
         Backend on;
         on.setBackendDir(stubs("on"));
-        QCOMPARE(on.rows().size(), 4);
-        QTRY_COMPARE(on.rows().size(), 5);
+        QCOMPARE(on.rows().size(), 5);
+        QTRY_COMPARE(on.rows().size(), 6);
         Backend off;
         off.setBackendDir(stubs("off"));
         off.setToolAvailable("charge", true);
-        QTRY_COMPARE(off.rows().size(), 4); // the probe's answer clears it
+        QTRY_COMPARE(off.rows().size(), 5); // the probe's answer clears it
     }
     void navigationRejectsUnknownAndHiddenActions() {
         Backend backend;
         backend.setBackendDir(stubs("off"));
         QVERIFY(backend.catalogProblems().isEmpty());
-        QCOMPARE(backend.rows().size(), 4); // the Battery row waits for the charge backend, absent here
+        QCOMPARE(backend.rows().size(), 5); // the Battery row waits for the charge backend, absent here
         backend.setToolAvailable("charge", true);
-        QCOMPARE(backend.rows().size(), 5);
+        QCOMPARE(backend.rows().size(), 6);
         backend.setToolAvailable("charge", false);
-        QCOMPARE(backend.rows().size(), 4);
+        QCOMPARE(backend.rows().size(), 5);
         QVERIFY(!backend.navigate("recording"));
         backend.activate("arbitrary-command");
         QCOMPARE(backend.page(), QString("root"));
@@ -191,6 +196,43 @@ private slots:
         QCOMPARE(page->property("status").toString(), QString("The firewall is off."));
         QVERIFY(!page->property("canEnable").toBool());
         QCOMPARE(page->property("why").toString(), QString("Stop the hotspot first."));
+    }
+    void accessibilityPageGoesBackToRoot() {
+        Backend backend;
+        backend.setBackendDir(stubs("off"));
+        QVERIFY(backend.navigate("accessibility"));
+        QCOMPARE(backend.page(), QString("accessibility"));
+        backend.back();
+        QCOMPARE(backend.page(), QString("root"));
+        backend.search("Accessibility");
+        QCOMPARE(backend.rows().size(), 1);
+        QCOMPARE(backend.rows().first().toMap()["id"].toString(), QString("accessibility"));
+    }
+    void accessibilityPageShowsTheBackendAnswer_data() {
+        QTest::addColumn<QString>("stub");
+        QTest::newRow("available") << "on";
+        QTest::newRow("not available") << "off";
+    }
+    void accessibilityPageShowsTheBackendAnswer() {
+        QFETCH(QString, stub);
+        ActionRunner runner;
+        runner.setBackendDir(stubs(stub));
+        Backend backend; // outlives the engine: the style singleton reads it until the engine goes
+        backend.setBackendDir(stubs(stub));
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("actions", &runner);
+        QQmlComponent component(&engine, QUrl("qrc:/AccessibilityPage.qml"));
+        std::unique_ptr<QObject> page(component.create());
+        QVERIFY2(page, qPrintable(component.errorString()));
+        // the page runs `accessibility get` through the runner (the stub, not an installed backend) and shows its answer
+        QTRY_VERIFY(!page->property("busy").toBool());
+        QCOMPARE(page->property("textAvailable").toBool(), stub == "on");
+        QCOMPARE(page->property("animAvailable").toBool(), stub == "on");
+        if (stub == "on") {
+            QCOMPARE(page->property("textSize").toInt(), 14);
+            QCOMPARE(page->property("anim").toString(), QString("off"));
+        }
     }
     void runnerKnowsChargeAndRejectsOthers() {
         ActionRunner runner;
@@ -478,8 +520,9 @@ private slots:
 
     }
 private:
-    // Stand-ins for backends/charge.sh and backends/security.sh, so no test reads a backend installed on the host: "on"
-    // answers like a phone with a declared charge limit and UFW (off, SSH allowed over USB), "off" like one with neither.
+    // Stand-ins for backends/charge.sh, backends/security.sh and backends/accessibility.sh, so no test reads a
+    // backend installed on the host: "on" answers like a phone with a declared charge limit, UFW (off, SSH allowed
+    // over USB) and both Omarchy accessibility commands, "off" like one with none of them.
     QString stubs(const QString &name) const { return m_stubs.filePath(name); }
     QTemporaryDir m_stubs;
 };
