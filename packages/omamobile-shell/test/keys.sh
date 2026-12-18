@@ -289,7 +289,13 @@ mv "$t/bin/omarchy-system-lock.fast" "$t/bin/omarchy-system-lock"
 echo true >"$t/locked"; echo false >"$t/dpms"
 reset; keys wake
 grep -q "omarchy-shell lock wake" "$log" || fail "wake: a dark locked phone lights the PIN pad"
-echo true >"$t/dpms"; : >"$log"; keys power-down; keys power-up; sleep 0.5
+echo true >"$t/dpms"; : >"$log"
+# Under qemu-user the wake's own tail and the power-down run put the press about
+# 1.1 s past the wake mark (measured) against the 1500 ms window, so a little
+# jitter failed it: there the mark is taken again right before the press.
+[[ -s $t/run/omamobile-keys/power-wake ]] || fail "wake: the wake leaves its mark"
+[[ $qemu ]] && echo $(( $(date +%s%N) / 1000000 )) >"$t/run/omamobile-keys/power-wake"
+keys power-down; keys power-up; sleep 0.5
 grep -q "omarchy-brightness-display off" "$log" && fail "the press that woke the phone doesn't turn the screen off again"
 echo true >"$t/locked"; echo true >"$t/dpms"
 reset; keys wake
@@ -382,7 +388,11 @@ chmod +x "$t"/bin/*
 echo false >"$t/locked"
 echo 0 >"$t/sys/class/backlight/panel/bl_power"
 echo true >"$t/dpms"
-shot_chord() { reset; keys power-down; keys volume-down; sleep 0.7; }
+# Each chord's capture runs in the background 0.4 s later. Under qemu-user one
+# of those can still be reading the panel when the next case changes it, and
+# log its shot into the next case: there each case waits for its own to end.
+shot_wait=0.7; [[ $qemu ]] && shot_wait=3
+shot_chord() { reset; keys power-down; keys volume-down; sleep "$shot_wait"; }
 
 reset; keys power-down; keys volume-down
 logged "screenshot fullscreen" || fail "screenshot chord fires when panel is lit"
