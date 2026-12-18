@@ -80,7 +80,7 @@ install -Dm644 vendor/udev/rules.d/75-omamobile-charge-limit.rules \
   "$destination/usr/lib/udev/rules.d/75-omamobile-charge-limit.rules"
 install -Dm644 vendor/systemd/system/omamobile-charge-limit-apply.service \
   "$destination/usr/lib/systemd/system/omamobile-charge-limit-apply.service"
-# bt-addr@ retries when hci0 is not powered on yet (5 s apart, at most 5 a minute).
+# bt-addr@ retries when hci0 is not powered on yet (5 s apart, at most 5 in 5 minutes).
 install -Dm644 vendor/systemd/system/omamobile-bt-addr@.service.d/10-retry.conf \
   "$destination/usr/lib/systemd/system/omamobile-bt-addr@.service.d/10-retry.conf"
 install -Dm644 thermal.conf "$destination/usr/share/omamobile/thermal.conf"

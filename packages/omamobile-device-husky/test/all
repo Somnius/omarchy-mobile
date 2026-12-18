@@ -137,7 +137,7 @@ grep -qx 'ConditionPathExists=/sys/bus/platform/devices/19470000.display-control
 # bt-addr retry
 c=$tmp/root/usr/lib/systemd/system/omamobile-bt-addr@.service.d/10-retry.conf
 for l in Restart=on-failure RestartSec=5 StartLimitIntervalSec=300 StartLimitBurst=5; do grep -qx "$l" "$c" || fail "bt-addr retry: $l"; done
-grep -qx 'Type=oneshot' vendor/systemd/system/omamobile-bt-addr@.service || fail "bt-addr@ is still a oneshot (the retry assumes it)"
+grep -qx 'Type=oneshot' vendor/systemd/system/omamobile-bt-addr@.service || fail "bt-addr@ is no longer a oneshot (the retry assumes it)"
 pass "bt-addr@ retries on failure, 5 s apart, at most 5 in 5 minutes"
 # modprobe.d only sets options, except the display file (gs_decon), the
 # MAX77759 file, which keeps the charger and the Type-C driver from loading
