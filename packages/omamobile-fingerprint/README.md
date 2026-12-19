@@ -32,7 +32,7 @@ boot:
 
 ```sh
 systemctl mask omamobile-fp && reboot
-omamobile-fp-chroot adopt-tdp --linux-wrote-it
+/usr/lib/omamobile-fp/omamobile-fp-chroot adopt-tdp --linux-wrote-it
 systemctl unmask omamobile-fp && reboot
 ```
 
