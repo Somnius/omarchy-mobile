@@ -1,6 +1,6 @@
 # Screen casting plan
 
-Status: 2026-12-17. Plan only, nothing here is merged. Asked for in [#1373](https://github.com/derekross/omamobile/issues/1373) before any casting PR. What has been seen on the Pixel 8 Pro is listed under [Verified on the 8 Pro so far](#verified-on-the-8-pro-so-far), marked tested or untested; everything else is a plan. Where the package goes is the maintainer's call and is still open.
+Status: 2026-12-17. Plan only, nothing here is merged. Asked for in [#1373](https://github.com/omamobile/omamobile/issues/1373) before any casting PR. What has been seen on the Pixel 8 Pro is listed under [Verified on the 8 Pro so far](#verified-on-the-8-pro-so-far), marked tested or untested; everything else is a plan. Where the package goes is the maintainer's call and is still open.
 
 ## Goal
 
@@ -46,7 +46,7 @@ Both use the same sender app and the same picker. The firewall rules and how muc
 
 - The patches from #1373 (fallback when the firmware sends no interface event for the P2P device; P2P scan request built with the same versioned scan layout as normal scans) go to linux-omamobile as one PR, with nothing else in it.
 - The 7 Pro (BCM4389) uses the same driver. The PR will show:
-  - which code paths the changes reach on BCM4389. The fallback runs when the IF event never arrives, and the 7 Pro reaches that path too: an old 7 Pro log shows that same timeout (see [linux-omamobile#435](https://github.com/derekross/linux-omamobile/pull/435)), so the fallback isn't a no-op there. The scan change should only matter for firmware that reports a newer scan version, but that is to be shown, not known yet (I don't know which scan version the 4389 firmware reports);
+  - which code paths the changes reach on BCM4389. The fallback runs when the IF event never arrives, and the 7 Pro reaches that path too: an old 7 Pro log shows that same timeout (see [linux-omamobile#435](https://github.com/omamobile/linux-omamobile/pull/435)), so the fallback isn't a no-op there. The scan change should only matter for firmware that reports a newer scan version, but that is to be shown, not known yet (I don't know which scan version the 4389 firmware reports);
   - a before/after run on a 7 Pro: Wi-Fi connects, scans, survives suspend and resume, P2P device creation and P2P find behave the same as before, and `dmesg` has no new brcmfmac errors;
   - if anything reaches BCM4389 that I can't test, it gets gated to BCM4398 and the PR says so.
 - I don't have a 7 Pro, so the 7 Pro run needs someone who has one (open question 4). The kernel PR stays a draft until that run is in.
