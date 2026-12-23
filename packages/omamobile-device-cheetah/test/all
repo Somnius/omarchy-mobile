@@ -110,9 +110,14 @@ for f in usr/bin/omamobile-bootctl usr/bin/reboot-to usr/bin/omamobile-boot-succ
          usr/lib/udev/rules.d/72-omamobile-feedbackd.rules \
          usr/bin/omamobile-bt-addr usr/lib/systemd/system/omamobile-bt-addr@.service usr/lib/udev/rules.d/80-omamobile-bt-addr.rules \
          usr/lib/modprobe.d/omamobile-bluetooth.conf \
-         usr/bin/omamobile-wifi-start usr/lib/systemd/system/omamobile-wifi.service usr/lib/modprobe.d/omamobile-wifi.conf; do
+         usr/bin/omamobile-wifi-start usr/lib/systemd/system/omamobile-wifi.service usr/lib/modprobe.d/omamobile-wifi.conf \
+         usr/bin/omamobile-touch-watchdog usr/lib/systemd/system/omamobile-touch-watchdog.service; do
   [[ -e $tmp/root/$f ]] || fail "install stages $f"
 done
+[[ $(readlink "$tmp/root/usr/lib/systemd/system/multi-user.target.wants/omamobile-touch-watchdog.service") == ../omamobile-touch-watchdog.service ]] \
+  || fail "the touch watchdog is enabled by a vendor wants link"
+grep -qx 'ConditionPathExists=/etc/omamobile/touch-watchdog-enable' "$tmp/root/usr/lib/systemd/system/omamobile-touch-watchdog.service" \
+  || fail "the touch watchdog runs only when its owner enables it"
 [[ $(readlink "$tmp/root/usr/lib/systemd/system/multi-user.target.wants/omamobile-boot-success.service") == ../omamobile-boot-success.service ]] \
   || fail "the boot-success unit is enabled by a vendor wants link"
 [[ $(readlink "$tmp/root/usr/lib/systemd/system/multi-user.target.wants/omamobile-wifi.service") == ../omamobile-wifi.service ]] \
@@ -533,6 +538,14 @@ assert not m.has_key('1c000000000000 0', 113) and not m.has_key('0', 116) and no
 PY
 pass "off-mode charging: the panel off, a short press ignored, Power held restarts, unplugged powers off, nothing outside a charger boot or with the phone up"
 
+# The address unit is for a controller (DEVTYPE host) only: a connection to a
+# device is hciN:HANDLE in the same subsystem (DEVTYPE link), and its unit
+# failed ("not a controller") at every connect.
+r=vendor/udev/rules.d/80-omamobile-bt-addr.rules
+grep -c '^ACTION=="add", SUBSYSTEM=="bluetooth", KERNEL=="hci\[0-9\]\*", ENV{DEVTYPE}=="host", .*omamobile-bt-addr@%k\.service"$' "$r" >/dev/null ||
+  fail "the Bluetooth address rule matches controllers only (DEVTYPE host), not their connections"
+pass "the Bluetooth address rule matches controllers only, not their connections"
+
 # A stop in the middle of the bring-up (#1012: omamobile-sleep restarts the
 # service after a wake) is not a hang, so the marker goes; a run that is still
 # inside a command (a modprobe that has not returned) keeps it until it ends.
@@ -593,11 +606,3 @@ date -Is > "$w/state/wifi-bringup-started"
 PATH=$w/bin:$PATH bash "$w/start" > "$w/log2" 2>&1 || fail "a marker left by a hang still skips Wi-Fi cleanly"
 grep -q 'never finished' "$w/log2" || fail "a marker left by a hang still skips Wi-Fi"
 pass "Wi-Fi: a bring-up stopped by the sleep hook clears its marker once the running command returns, unless this boot logged a failed firmware download; a hang's marker still blocks"
-
-# The address unit is for a controller (DEVTYPE host) only: a connection to a
-# device is hciN:HANDLE in the same subsystem (DEVTYPE link), and its unit
-# failed ("not a controller") at every connect.
-r=vendor/udev/rules.d/80-omamobile-bt-addr.rules
-grep -c '^ACTION=="add", SUBSYSTEM=="bluetooth", KERNEL=="hci\[0-9\]\*", ENV{DEVTYPE}=="host", .*omamobile-bt-addr@%k\.service"$' "$r" >/dev/null ||
-  fail "the Bluetooth address rule matches controllers only (DEVTYPE host), not their connections"
-pass "the Bluetooth address rule matches controllers only, not their connections"
