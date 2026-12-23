@@ -48,7 +48,7 @@ terminals' font size) and `omarchy-hyprland-toggle no-animations` (also blur and
 runs `backends/accessibility.sh`, which reads the size back from `~/.config/omarchy/shell.toml` and the animations from
 the running Hyprland, and puts the flag back when Hyprland didn't take it (with no running Hyprland it keeps the flag for the next start and says so). A control whose command is missing isn't shown.
 
-A fourth page, Notifications, has two parts, each shown only when it works on the phone. Hide notification text on the
+A Notifications page has two parts, each shown only when it works on the phone. Hide notification text on the
 lock screen sets Omarchy's `lock-hide-notification-text` flag through `omarchy-toggle` and reads it back with
 `omarchy-toggle-enabled` (offered only when the installed lock screen's `LockGlance.qml` reads that flag; it is shown
 only with the keypad lock on, which the page says). Notification history shows how many notifications are stored and
