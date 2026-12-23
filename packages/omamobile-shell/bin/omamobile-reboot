@@ -59,12 +59,13 @@ if ((!anyway)) && [[ $state == *" last-try=yes" ]]; then
     # Older senders know neither option. Transient: the card isn't brought back
     # after the restart, when the tries may be full again. The first action is
     # also what a tap on the card runs, so it does nothing.
+    # The card shows two lines of the text until it is opened: the command first.
     file=$(command -v omarchy-notification-send) sender="" options=() actions=()
     [[ -n $file ]] && sender=$(<"$file")
     [[ $sender == *--transient* ]] && options=(--transient)
     [[ $sender == *--action* ]] && actions=(--action "Not now" true --action "$label" "${again[@]}")
     if omarchy-notification-send -u critical "${options[@]}" "The next boot may start Android" \
-      "Slot $slot is on its last try, and Android can wipe your data. First go to fastboot with the buttons and run on a computer: fastboot --set-active=$slot. To go on anyway, try again within a minute." \
+      "In fastboot, run on a computer: fastboot --set-active=$slot. Slot $slot is on its last try, and Android can wipe your data. Get to fastboot with the phone's side keys, not the buttons below. To go on anyway, try again within a minute." \
       "${actions[@]}"; then
       echo "omamobile-reboot: not done, the next boot uses slot $slot's last try; run it again within a minute, or with --anyway, to go on" >&2
       exit 3
