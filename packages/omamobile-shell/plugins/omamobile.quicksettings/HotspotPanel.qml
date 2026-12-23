@@ -58,6 +58,14 @@ Item {
     saveError = ""; saveStatus = ""; editing = true
     Qt.callLater(function() { nameField.forceActiveFocus() })
   }
+  // What the switch's action printed: an "error: ..." line, or nothing to show.
+  // The lines of an open edit or a running save stay.
+  function switchResult(text) {
+    if (editing || saving) return
+    var t = String(text).trim()
+    saveStatus = ""
+    saveError = t.indexOf("error:") === 0 ? t.replace(/^error:\s*/, "") : ""
+  }
   function cancelEdit() { editing = false; saveError = ""; panel.forceActiveFocus() }
   function saveEdit() {
     var n = nameField.text, p = pwField.text

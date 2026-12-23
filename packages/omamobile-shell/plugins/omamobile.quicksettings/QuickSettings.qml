@@ -428,6 +428,7 @@ Item {
 
   // One action at a time, in order; the probe runs after the last.
   property var actionQueue: []
+  property string actionId: ""
 
   function runTileAction(id, on) {
     setOptimistic(id, on)
@@ -439,6 +440,7 @@ Item {
     if (actionQueue.length === 0) { refreshProbe(); return }
     var job = actionQueue[0]
     actionQueue = actionQueue.slice(1)
+    actionId = job[0]
     actionProc.command = ["sh", scriptPath("tile-action.sh"), job[0], job[1]]
     actionProc.running = true
   }
@@ -457,6 +459,11 @@ Item {
 
   Process {
     id: actionProc
+    // a hotspot that didn't start says why (a PIN not entered, for one): its page shows it
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: if (root.actionId === "hotspot") hotspotPanelItem.switchResult(text)
+    }
     onExited: root.nextTileAction()
   }
 
@@ -742,7 +749,7 @@ Item {
     id: hotspotPanelItem
     hotspotOn: hotspot.enabled
     onBackRequested: root.backToSheet(hotspotPanelItem)
-    onToggleRequested: hotspot.toggle()
+    onToggleRequested: { hotspotPanelItem.switchResult(""); hotspot.toggle() }
   }
 
   RecordPanel {

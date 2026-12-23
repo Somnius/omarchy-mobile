@@ -29,6 +29,16 @@ hsuuid() {
   done < <(nm -t -f UUID,NAME connection show 2>/dev/null)
   return 1
 }
+# start the unit and wait until it is ready. Returns 0 up, 2 the PIN wasn't entered, 1 anything else. polkit asks for
+# the PIN (50-omamobile-hotspot.rules); a cancelled or failed prompt makes systemctl say "Access denied" or
+# "Interactive authentication required". systemd gives a prompt 25 s, a fixed limit of its own; then systemctl says
+# "Connection timed out" or "Method call timed out", and a PIN typed later starts nothing.
+start_unit() {
+  local err
+  err=$(timeout 150 systemctl start "$UNIT" 2>&1 >/dev/null) && return 0
+  [[ $err == *'Access denied'* || $err == *'nteractive authentication'* || $err == *' timed out'* ]] && return 2
+  return 1
+}
 unit_state() { timeout 4 systemctl show -p ActiveState --value "$UNIT" 2>/dev/null; }
 # a new profile: 2.4 GHz, shared, PMF required, AP isolation (clients don't reach each other), bound to ap0; never autoconnects (the unit brings it up)
 make_profile() {
@@ -65,8 +75,10 @@ on() {
   fi
   # waits for the unit to be ready (Type=notify), so a start that fails says so
   # hotspot-ap leaves why in last-stop (a refused backend, security= other than wpa2, ...); shown with the error
-  local t0; t0=$(date +%s)
-  if ! timeout 130 systemctl start "$UNIT" >/dev/null 2>&1; then
+  local t0 rc=0; t0=$(date +%s)
+  start_unit || rc=$?
+  if (( rc == 2 )); then echo "error: the hotspot was not started: the PIN was not entered"; exit 1; fi
+  if (( rc )); then
     local why; why=$(head -n 1 "$RUN/last-stop" 2>/dev/null | tr -cd 'A-Za-z0-9 .,:=()?_-' | head -c 120) || why=''
     # only a reason from this start (an "ended" left from the last run says nothing about it)
     [[ $why == failed:* || $why == too-hot ]] || why=''
@@ -92,11 +104,12 @@ set_name() {
       # polkit allows start and stop only, so a restart is the two; the stop waits for the teardown (ap0 deleted,
       # rules out) so the start doesn't race it
       timeout 160 systemctl stop "$UNIT" >/dev/null 2>&1 || { echo "error: the hotspot did not stop for the change"; exit 1; }
-      if timeout 130 systemctl start "$UNIT" >/dev/null 2>&1; then
-        echo "ok: hotspot restarted with the new name and password"
-      else
-        echo "error: the hotspot did not restart"; exit 1
-      fi ;;
+      local rc=0; start_unit || rc=$?
+      case $rc in
+        0) echo "ok: hotspot restarted with the new name and password" ;;
+        2) echo "error: saved, but the hotspot is off now: the PIN was not entered"; exit 1 ;;
+        *) echo "error: the hotspot did not restart"; exit 1 ;;
+      esac ;;
     *) echo "ok: saved; applies when the hotspot is turned on" ;;
   esac
 }

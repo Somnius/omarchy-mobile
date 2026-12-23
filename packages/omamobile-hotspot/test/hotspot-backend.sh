@@ -19,6 +19,8 @@ stub nmcli '[[ $1 == -e && $2 == no ]] || { echo "nmcli without -e no" >&2; exit
 esac'
 stub systemctl 'case "$1" in show) cat "$ST/unit" 2>/dev/null || echo inactive ;; esac; [[ ! -e $ST/sysfail ]]'
 stub hostname 'echo husky'
+# systemctl whose start fails with $ST/starterr on stderr; everything else works
+startfail() { printf '%s\n' "$1" > "$ST/starterr"; stub systemctl 'case "$1" in show) cat "$ST/unit" 2>/dev/null || echo inactive ;; start) cat "$ST/starterr" >&2; exit 1 ;; esac; true'; }
 touch "$tmp/devconf"
 be() { PATH="$tmp/bin:/usr/bin" OMAMOBILE_HOTSPOT_RUN="$tmp/run" OMAMOBILE_HOTSPOT_DEVCONF="$tmp/devconf" bash "$src/lib/hotspot-backend" "$@"; }
 field() { python3 -c 'import json,sys; v=json.load(sys.stdin)[sys.argv[1]]; print(v if not isinstance(v,bool) else str(v).lower())' "$1"; }
@@ -59,6 +61,26 @@ echo "failed: old" > "$tmp/run/last-stop"; touch -d '2000-01-01' "$tmp/run/last-
 [[ $(be on) == "error: the hotspot did not start" ]] || fail "on must not show a failed: reason from an older run"
 rm -f "$tmp/run/last-stop"
 rm -f "$ST/sysfail"
+# a PIN prompt that is cancelled or fails: on and set say the PIN wasn't entered, other failures don't
+cp "$tmp/bin/systemctl" "$tmp/systemctl.ok"
+nopin="error: the hotspot was not started: the PIN was not entered"
+startfail "Failed to start omamobile-hotspot.service: Access denied"
+[[ $(be on) == "$nopin" ]] || fail "on after a cancelled PIN"
+startfail "Failed to start omamobile-hotspot.service: Interactive authentication required."
+[[ $(be on) == "$nopin" ]] || fail "on without an answer from polkit"
+echo active > "$ST/unit"
+[[ $(be set "New name" "newpassword") == "error: saved, but the hotspot is off now: the PIN was not entered" ]] || fail "set after a cancelled PIN"
+startfail "Job for omamobile-hotspot.service failed because the control process exited with error code."
+[[ $(be on) == "error: the hotspot did not start" ]] || fail "a unit that fails isn't a missing PIN"
+[[ $(be set "New name" "newpassword") == "error: the hotspot did not restart" ]] || fail "set: a unit that fails isn't a missing PIN"
+startfail "Job for omamobile-hotspot.service failed because a timeout was exceeded."
+[[ $(be on) == "error: the hotspot did not start" ]] || fail "a slow start isn't a missing PIN"
+# nobody answered the prompt: what systemctl 262 prints when its own 25 s or systemd's run out first
+for why in "Connection timed out" "Method call timed out"; do
+  startfail "Failed to start omamobile-hotspot.service: $why"
+  [[ $(be on; echo "rc=$?") == "$nopin"$'\n'rc=1 ]] || fail "on with a prompt nobody answered ($why)"
+done
+cp "$tmp/systemctl.ok" "$tmp/bin/systemctl"
 # set while off: saved only
 echo inactive > "$ST/unit"; : > "$ST/log"
 [[ $(be set "New name" "newpassword") == "ok: saved; applies when the hotspot is turned on" ]] || fail "set while off"
