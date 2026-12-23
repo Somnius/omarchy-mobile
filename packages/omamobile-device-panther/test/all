@@ -79,9 +79,11 @@ if [[ -f ../omamobile-device-cheetah/src/reboot-to.c ]]; then
   done
   pass "the AoC files match the cheetah package"
   # The modem's policy is the 7 Pro's (the same S5300 and CPIF): only the
-  # guarded start loads the link driver and CPIF; sitd needs the modem's unit.
+  # guarded start loads the link driver and CPIF; sitd needs the modem's unit
+  # and waits for the CP to be ONLINE.
   for f in vendor/modprobe.d/omamobile-modem.conf vendor/modprobe.d/omamobile-cpif.conf \
-           vendor/systemd/system/omamobile-sitd.service.d/10-device-modem.conf; do
+           vendor/systemd/system/omamobile-sitd.service.d/10-device-modem.conf \
+           vendor/systemd/system/omamobile-sitd.service.d/20-cp-online.conf; do
     cmp -s "$f" "../omamobile-device-cheetah/$f" || fail "$f drifted from the cheetah package"
   done
   diff <(grep -v '^#' vendor/omamobile/modem-sit.conf.d/50-panther.conf | grep .) \
@@ -144,6 +146,7 @@ for f in usr/bin/reboot-to \
          usr/lib/modprobe.d/omamobile-bluetooth.conf \
          usr/lib/modprobe.d/omamobile-modem.conf usr/lib/modprobe.d/omamobile-cpif.conf \
          usr/lib/systemd/system/omamobile-sitd.service.d/10-device-modem.conf \
+         usr/lib/systemd/system/omamobile-sitd.service.d/20-cp-online.conf \
          usr/lib/omamobile/modem-sit.conf.d/50-panther.conf \
          etc/pacman.d/omamobile-mirrorlist; do
   [[ -f $tmp/root/$f ]] || fail "install stages $f"
