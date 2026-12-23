@@ -54,7 +54,7 @@ public:
     Q_INVOKABLE QStringList catalogProblems() const;
     // A row with "requires": TOOL is shown only once that backend's `get` has said {"available":true} (the Battery
     // row: only on a phone whose device package declares a charge limit; the Keyboard haptics row: only where
-    // the feedbackd theme with the two key entries is there). The probe calls this; so do the tests.
+    // the device package ships a feedbackd theme with a key tick). The probe calls this; so do the tests.
     void setToolAvailable(const QString &tool, bool available);
     // Where the probe finds the backend scripts; tests point it at stubs so they don't depend on the host's
     // install. The probe starts from the event loop, so set this right after construction.

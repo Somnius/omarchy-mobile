@@ -8,7 +8,7 @@ ColumnLayout {
     property string level: ""
     property string status: qsTr("Reading the haptics...")
     property bool busy: true
-    // True once the theme has been read: a phone without the keyboard haptics theme gets no buttons.
+    // True once a level has been read: a phone whose device package has no haptics theme gets no buttons.
     property bool available: false
     property int reqId: -1
     readonly property var levels: [
@@ -19,10 +19,11 @@ ColumnLayout {
     function apply(r) {
         busy = false
         if (r.error) { status = r.error; return }
+        if (r.available === false) { status = qsTr("This phone has no keyboard haptics theme."); return }
         if (!r.level) { status = qsTr("The haptics backend gave no level."); return }
         available = true
         level = r.level
-        status = qsTr("Keyboard tick: %1. Tap a level; it applies at once. Changing it restarts the feedback service, so a ring in progress stops.").arg(level)
+        status = qsTr("Keyboard tick: %1. Tap a level; it applies at once.").arg(level)
     }
     Connections { target: actions; function onFinished(tool, r, id) { if (tool === "haptics" && id === page.reqId) page.apply(r) } }
     Component.onCompleted: reqId = actions.run("haptics", ["get"])

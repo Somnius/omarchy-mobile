@@ -47,14 +47,17 @@ Omarchy's own command: `omarchy-display-text-size` (the shell's font base-size, 
 terminals' font size) and `omarchy-hyprland-toggle no-animations` (also blur and shadows; Hyprland reloads). The page
 runs `backends/accessibility.sh`, which reads the size back from `~/.config/omarchy/shell.toml` and the animations from
 the running Hyprland, and puts the flag back when Hyprland didn't take it (with no running Hyprland it keeps the flag for the next start and says so). A control whose command is missing isn't shown.
-A fourth page, Keyboard haptics, sets the pattern
-feedbackd plays for key presses (low: one light tick; medium: a tick, then a 40 ms gap; high: a stronger tick, then the gap; tried by feel on a Pixel 8 Pro); it
-edits the user's feedbackd theme (`~/.config/feedbackd/themes/custom.json`, the
-two key entries of the `full` profile, never above 0.125 or 60 ms in total; the first version of the file is kept once as `custom.json.bak-haptics`, a theme that
-does not have exactly those two entries is refused before anything changes). It never touches feedbackd's profile, so calls, messages and
-alarms ring as before; changing the level restarts feedbackd, so a ring in progress stops. The row is hidden unless `haptics.sh get` says `available`, the same way as Battery, so a phone without such a theme (or with one that does not have exactly the two key entries) does not show it; if the page is opened anyway it shows a plain
-message and no buttons. That page runs
-`backends/haptics.sh` through the same runner.
+
+A fourth page, Keyboard haptics, sets the pattern feedbackd plays for key presses (low: one light tick; medium: a tick,
+then a 40 ms gap; high: a stronger tick, then the gap; tried by feel on a Pixel 8 Pro). It runs `backends/haptics.sh`
+through the same runner. The row is hidden unless feedbackd is installed and the phone's device package ships a feedbackd
+device theme (`/usr/share/feedbackd/themes/COMPATIBLE.json`) with a `VibraPattern` for `button-pressed` and
+`key-pressed` in its `quiet` profile. A level is written, never above 0.125 or 60 ms in total, to a theme of its own,
+`~/.config/feedbackd/themes/omamobile-keys.json`, on top of the device theme, and that theme is selected in GSettings.
+If another theme is selected there, the row is hidden and nothing is changed (`gsettings reset org.sigxcpu.feedbackd theme`
+brings it back). It never touches feedbackd's profile, so calls, messages and alarms ring as before. feedbackd reads the
+new level on SIGHUP and is not restarted, so a feedback in progress goes on.
+
 Omarchy's existing tools continue to provide the other settings changes. Network, wallpaper, app management and
 recording controls are separate future contributions with their own runtime
 contracts and tests; this catalog does not offer those routes.

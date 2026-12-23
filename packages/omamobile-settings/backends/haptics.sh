@@ -1,152 +1,125 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Keyboard haptics level: probe/get/set. The level is the pattern feedbackd plays for key and
-# button presses. It lives in the user's feedbackd theme ($XDG_CONFIG_HOME/feedbackd/themes/custom.json, entries
-# button-pressed and key-pressed of the "full" profile); where that theme comes from is the keyboard haptics notes in
-# https://github.com/derekross/omarchy-mobile/issues/538. Levels (motor level of 255 in brackets):
+# Keyboard haptics level for the Settings app's Keyboard haptics page. Prints one line of JSON.
+#   haptics.sh get              {"available":true,"level":"low"}, or {"available":false}
+#   haptics.sh set level LEVEL  {"level":"LEVEL"}
+# The level is the pattern feedbackd plays for key and button presses (motor level of 255 in brackets):
 #   low: one 0.015 tick (3, the lowest) for 15 ms;
 #   medium: 0.07 (17) for 15 ms, then 0 for 40 ms;
 #   high: 0.1 (25) for 15 ms, then the same 40 ms gap.
-# The gap levels were tried by feel on a Pixel 8 Pro (2026-11-19).
+# The gap levels were tried by feel on a Pixel 8 Pro (2026-11-19); the notes are in
+# https://github.com/omamobile/omamobile/issues/538.
 # Nothing above 0.125 and no pattern longer than 60 ms in total is ever written.
-# Only the two key entries of the theme are written. feedbackd's profile, and so whether calls, messages and alarms
-# ring, is never touched here: a keyboard page does not change that. Changing the level restarts feedbackd (a ring
-# in progress stops).
-# The theme directory comes from XDG_CONFIG_HOME, else HOME; nothing else in the environment is read (python3 is
-# called by its absolute path, the helper tools by PATH). The test runs a copy
-# of this script with `dry=1`, which skips feedbackd and the preview tick. The theme file is checked (exactly the
-# two key entries in the full profile) before anything is changed.
+# Available only with feedbackd installed and a device theme from the phone's device package: the file in
+# /usr/share/feedbackd/themes named after the device tree's compatible, with a VibraPattern for button-pressed and
+# key-pressed in its "quiet" profile (feedbackd plays "quiet" entries in its "full" profile too).
+# set writes a theme of its own, omamobile-keys, with those two entries only, and selects it in GSettings; its
+# parent "default" brings in the device theme and then feedbackd's own. A theme the user chose is left alone: get and
+# set refuse. feedbackd's profile, and so whether calls, messages and alarms ring, is never touched.
+# feedbackd reads its themes again on SIGHUP and is not restarted.
+# The test runs a copy of this script with `fake` set to a scratch root (for /usr/share and /sys) and its own
+# gsettings, pgrep and fbcli first in PATH. Nothing in the environment sets it.
 set -euo pipefail
-dry=0
-dir=${XDG_CONFIG_HOME:-$HOME/.config}/feedbackd/themes
-file=$dir/custom.json
-cap=0.125
-verb=${1:-}
-key=${2:-}
-value=${3:-}
+verb=${1:-}; key=${2:-}; value=${3:-}
+fail() { printf '{"error":"%s"}\n' "$1"; exit 2; }
+fake=''
+name=omamobile-keys
+own=${XDG_CONFIG_HOME:-$HOME/.config}/feedbackd/themes/$name.json
 
-fail() { printf '%s\n' "$1"; exit 2; }
-
-level_pair() {
-  case $1 in
-    low) echo "0.015 15" ;;
-    medium) echo "0.07,0 15,40" ;;
-    high) echo "0.1,0 15,40" ;;
-    *) return 1 ;;
-  esac
+# The device theme feedbackd itself picks: the first compatible that has a file.
+device_theme() {
+  local c names dt=$fake/sys/firmware/devicetree/base/compatible
+  [[ -r $dt ]] || return 1
+  mapfile -d '' -t names < "$dt"
+  for c in "${names[@]}"; do
+    c=$fake/usr/share/feedbackd/themes/$c.json
+    [[ ! -e $c ]] || { printf '%s\n' "$c"; return; }
+  done
+  return 1
 }
 
-# Prints the level; exit 3: the theme does not have exactly the two key entries (the same rule set applies);
-# exit 4: it cannot be read as a theme.
-current_level() {
-  /usr/bin/python3 -I - "$file" <<'PY'
+# Prints the level in a theme file ("custom": another pattern); fails without a pattern for both key events.
+level_in() {
+  /usr/bin/python3 -I - "$1" 2>/dev/null <<'PY'
 import json, sys
-try:
-    d = json.load(open(sys.argv[1]))
-    pairs = []
-    for p in d["profiles"]:
-        if p["name"] != "full":
-            continue
+found = {}
+for p in json.load(open(sys.argv[1]))["profiles"]:
+    if p["name"] == "quiet":
         for f in p["feedbacks"]:
-            if f.get("type") == "VibraPattern" and f["event-name"] in ("button-pressed", "key-pressed"):
-                pairs.append((tuple(f["magnitudes"]), tuple(f["durations"])))
-except Exception:
-    sys.exit(4)
-if len(pairs) != 2:
-    sys.exit(3)
+            if f["type"] == "VibraPattern":
+                found[f["event-name"]] = (tuple(f["magnitudes"]), tuple(f["durations"]))
+button, key = found["button-pressed"], found["key-pressed"]
 names = {((0.015,), (15,)): "low", ((0.07, 0), (15, 40)): "medium", ((0.1, 0), (15, 40)): "high"}
-if pairs[0] == pairs[1] and pairs[0] in names:
-    print(names[pairs[0]])
-else:
-    print("custom")
+print(names.get(key, "custom") if button == key else "custom")
 PY
 }
+
+# Writes the theme, whole or not at all.
+write_theme() {
+  /usr/bin/python3 -I - "$own" "$name" "$1" "$2" 2>/dev/null <<'PY'
+import json, os, sys, tempfile
+path, name = sys.argv[1:3]
+mag = [float(x) for x in sys.argv[3].split(",")]
+ms = [int(x) for x in sys.argv[4].split(",")]
+# defence in depth: the table of levels never goes above this
+assert len(mag) == len(ms) and all(0 <= m <= 0.125 for m in mag) and all(d > 0 for d in ms) and sum(ms) <= 60
+theme = {"name": name, "parent-name": "default", "profiles": [{"name": "quiet", "feedbacks": [
+    {"event-name": e, "type": "VibraPattern", "magnitudes": mag, "durations": ms}
+    for e in ("button-pressed", "key-pressed")]}]}
+os.makedirs(os.path.dirname(path), exist_ok=True)
+fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path))
+try:
+    with os.fdopen(fd, "w") as out:
+        json.dump(theme, out, indent=2)
+        out.flush()
+        os.fsync(out.fileno())
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, path)
+except BaseException:
+    os.unlink(tmp)
+    raise
+PY
+}
+
+selected() { gsettings get org.sigxcpu.feedbackd theme 2>/dev/null; }
 
 case $verb in
-probe)
-  if [[ -r $file ]] && current_level >/dev/null 2>&1; then
-    printf '{"id":"haptics","state":"working","reason":"","risk":"none"}\n'
-  else
-    printf '{"id":"haptics","state":"unavailable","reason":"no keyboard haptics theme on this phone","risk":"none"}\n'
-    exit 2
-  fi
-  ;;
-get)
-  [[ -r $file ]] || fail '{"error":"no keyboard haptics theme on this phone"}'
-  rc=0; lvl=$(current_level) || rc=$?
-  case $rc in
-    0) ;;
-    3) fail '{"error":"the haptics theme does not have the two key entries"}' ;;
-    *) fail '{"error":"the haptics theme could not be read"}' ;;
-  esac
-  # "available" is what Settings reads to show the Keyboard haptics row at all (as the Battery row does)
-  printf '{"available":true,"level":"%s"}\n' "$lvl"
-  ;;
+get) ;;
 set)
-  [[ $key == level ]] || fail '{"error":"unknown key"}'
-  pair=$(level_pair "$value") || fail '{"error":"bad value"}'
-  mag=${pair% *}; ms=${pair#* }
-  # defence in depth: the table above can never exceed the cap or 60 ms in total
-  /usr/bin/python3 -I -c "import sys; m=[float(x) for x in '$mag'.split(',')]; d=[int(x) for x in '$ms'.split(',')]; sys.exit(0 if len(m) == len(d) and all(0 <= x <= $cap for x in m) and all(x > 0 for x in d) and sum(d) <= 60 else 1)" || fail '{"error":"above the safety cap"}'
-  [[ -e $file ]] || fail '{"error":"no keyboard haptics theme on this phone"}'
-  [[ -w $file ]] || fail '{"error":"theme file not writable"}'
-  edit() { /usr/bin/python3 -I - "$file" "$mag" "$ms" "$1" <<'PY'
-import json, os, sys, tempfile
-path, mode = sys.argv[1], sys.argv[4]
-mag = [float(x) for x in sys.argv[2].split(",")]
-ms = [int(x) for x in sys.argv[3].split(",")]
-try:
-    d = json.load(open(path))
-    n = 0
-    for p in d["profiles"]:
-        if p["name"] != "full":
-            continue
-        for f in p["feedbacks"]:
-            if f.get("type") == "VibraPattern" and f["event-name"] in ("button-pressed", "key-pressed"):
-                f["magnitudes"] = mag
-                f["durations"] = ms
-                n += 1
-except Exception:
-    n = -1
-if n != 2:
-    print('{"error":"the haptics theme does not have the two key entries"}')
-    sys.exit(2)
-if mode == "write":
-    real = os.path.realpath(path)
-    tmp = None
-    try:
-        # inside the try: a directory that takes no new file gets the same message and no traceback
-        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(real))
-        with os.fdopen(fd, "w") as out:
-            json.dump(d, out, indent=2)
-            out.flush()
-            os.fsync(out.fileno())
-        os.chmod(tmp, os.stat(real).st_mode & 0o7777)
-        os.replace(tmp, real)
-    except BaseException:
-        if tmp is not None:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
-        print('{"error":"could not write the haptics theme"}')
-        sys.exit(2)
-PY
-  }
-  # nothing is changed until the theme is known to be what this edit expects
-  edit check || exit 2
-  [[ -e $file.bak-haptics ]] || cp -p "$file" "$file.bak-haptics" || fail '{"error":"could not keep a copy of the haptics theme"}'
-  edit write || exit 2
-  if [[ $dry != 1 ]]; then
-    # feedbackd reads the theme when it starts; D-Bus starts it again on the next event. Exact name only.
-    for p in $(pgrep -u "$(id -u)" -x feedbackd || true); do kill "$p" 2>/dev/null || true; done
-    sleep 1
-    # fbcli ends the feedback when its input closes, and the shell gives it none: keep it open for one pulse.
-    sleep 0.02 | fbcli -E button-pressed -w 1 >/dev/null 2>&1 || true
-  fi
-  printf '{"level":"%s"}\n' "$value"
-  ;;
-*)
-  fail '{"error":"usage: probe|get|set"}'
-  ;;
+  [[ $key == level ]] || fail "unknown key"
+  case $value in
+    low) mag=0.015 ms=15 ;;
+    medium) mag=0.07,0 ms=15,40 ;;
+    high) mag=0.1,0 ms=15,40 ;;
+    *) fail "bad value" ;;
+  esac ;;
+*) fail "usage: get|set" ;;
 esac
+
+# no answer from gsettings: feedbackd (its schema) is not installed
+if ! theme=$(selected) || ! device=$(device_theme) || ! level=$(level_in "$device"); then
+  [[ $verb == get ]] || fail "this phone has no keyboard haptics theme"
+  printf '{"available":false}\n'
+  exit 0
+fi
+case $theme in
+  "'default'") ;;
+  # Our file missing or broken: "custom", so the page stays and a level can be set again.
+  "'$name'") level=$(level_in "$own") || level=custom ;;
+  *) fail "another feedbackd theme is selected; gsettings reset org.sigxcpu.feedbackd theme goes back to the default" ;;
+esac
+
+if [[ $verb == get ]]; then
+  # "available" is what Settings reads to show the Keyboard haptics row at all (as the Battery row does)
+  printf '{"available":true,"level":"%s"}\n' "$level"
+  exit 0
+fi
+write_theme "$mag" "$ms" || fail "could not write the haptics theme"
+if [[ $theme != "'$name'" ]]; then
+  gsettings set org.sigxcpu.feedbackd theme "$name" >/dev/null 2>&1 && [[ $(selected) == "'$name'" ]] || fail "could not select the haptics theme"
+fi
+for p in $(pgrep -u "$(id -u)" -x feedbackd || true); do kill -HUP "$p" 2>/dev/null || true; done
+sleep 1
+# fbcli ends the feedback when its input closes, and the shell gives it none: keep it open for one pulse.
+sleep 0.02 | fbcli -E button-pressed -w 1 >/dev/null 2>&1 || true
+printf '{"level":"%s"}\n' "$value"
