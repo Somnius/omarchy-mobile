@@ -35,6 +35,9 @@ case $* in
   "is-active "*) echo inactive; exit 3 ;;
   "start omamobile-firewall@on.service"|"start omamobile-firewall@off.service")
     echo "$*" >> "$START_LOG"
+    # what systemctl 262 prints when nobody answers the prompt within 25 s, by its own timer or by systemd's
+    [[ $c == noanswer ]] && { echo "Failed to start ${2}: Connection timed out" >&2; exit 1; }
+    [[ $c == noanswer2 ]] && { echo "Failed to start ${2}: Method call timed out" >&2; exit 1; }
     [[ $c == denied ]] && { echo "Failed to start ${2}: Access denied" >&2; exit 1; }
     [[ $c == startfail ]] && { echo "Job for $2 failed." >&2; exit 1; }
     exit 0 ;;
@@ -76,6 +79,10 @@ echo normal > "$CASE_FILE"; run set firewall off >/dev/null; echo denied > "$CAS
 out=$(run set firewall on); has "$out" '"error":"not changed: the PIN was not entered"'; has "$out" '"firewall":"off"'
 grep -q '^ENABLED=no' "$tmp/root/etc/ufw/ufw.conf"
 python3 -I -c 'import json,sys; json.loads(sys.argv[1])' "$out"
+for c in noanswer noanswer2; do
+  echo $c > "$CASE_FILE"
+  out=$(run set firewall on); has "$out" '"error":"not changed: the PIN was not entered"'; has "$out" '"firewall":"off"'
+done
 echo startfail > "$CASE_FILE"
 out=$(run set firewall on); has "$out" '"error":"could not turn the firewall on"'; has "$out" '"firewall":"off"'
 echo normal > "$CASE_FILE"; run set firewall on >/dev/null; grep -q '^ENABLED=yes' "$tmp/root/etc/ufw/ufw.conf"

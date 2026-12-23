@@ -142,16 +142,15 @@ set)
   fi
   # a failed set prints the state read again, with the error, so the page never keeps a stale state
   setfail() { local st; st=$(get); printf '{"error":"%s",%s\n' "$1" "${st#\{}"; exit 2; }
-  # systemctl may ask for a password here: the polkit rule answers AUTH_ADMIN_KEEP, so systemctl asks the session's polkit agent (the
-  # shell's PIN pad) and waits for the owner. The unit's own limit is TimeoutStartSec=60 once it starts; the owner gets
-  # about 60 s more to type the PIN, so 122 s is the backstop. With the two reads around it (five systemctl calls of at
-  # most 2 s each: 10 s) and the read of a failed set (10 s more), a set ends by 10 + 122 + 10 + 10 = 152 s; the app's
-  # runner kills it at 160 s.
+  # systemctl may ask for a password here: the polkit rule answers AUTH_ADMIN_KEEP, so systemctl asks the session's
+  # polkit agent (the shell's PIN pad) and waits for the owner. systemd gives the prompt 25 s, a fixed limit of its
+  # own, and a PIN typed later switches nothing. The unit then has TimeoutStartSec=60, so 122 s is only the backstop.
+  # With the two reads around it (five systemctl calls of at most 2 s each: 10 s) and the read
+  # of a failed set (10 s more), a set ends by 10 + 122 + 10 + 10 = 152 s; the app's runner kills it at 160 s.
   err=$(timeout 122 systemctl start "omamobile-firewall@$value.service" 2>&1 >/dev/null) || {
     # a cancelled, failed or unanswered PIN prompt: systemctl says "Access denied" or "Interactive authentication
-    # required"; timeout's 124 is a prompt nobody answered
-    rc=$?
-    if [[ $err == *'Access denied'* || $err == *'nteractive authentication'* || $rc == 124 ]]; then
+    # required", and "Connection timed out" or "Method call timed out" when nobody answered
+    if [[ $err == *'Access denied'* || $err == *'nteractive authentication'* || $err == *' timed out'* ]]; then
       setfail "not changed: the PIN was not entered"
     fi
     setfail "could not turn the firewall $value"
