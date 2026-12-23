@@ -47,7 +47,7 @@ Omarchy's own command: `omarchy-display-text-size` (the shell's font base-size, 
 terminals' font size) and `omarchy-hyprland-toggle no-animations` (also blur and shadows; Hyprland reloads). The page
 runs `backends/accessibility.sh`, which reads the size back from `~/.config/omarchy/shell.toml` and the animations from
 the running Hyprland, and puts the flag back when Hyprland didn't take it (with no running Hyprland it keeps the flag for the next start and says so). A control whose command is missing isn't shown.
-A fourth page, Security & privacy, turns the UFW firewall on or off and shows the SSH server. The page runs
+A Security & privacy page turns the UFW firewall on or off and shows the SSH server. The page runs
 `backends/security.sh`, which reads `ENABLED=` in `/etc/ufw/ufw.conf`, the port 22 rules in `/etc/ufw/user.rules` and
 `user6.rules` (read only; `ufw status` needs root and is not called) and `systemctl is-active|is-enabled` for
 `sshd.service` and `omamobile-hotspot.service`. A switch starts `omamobile-firewall@on|off.service`, which runs
