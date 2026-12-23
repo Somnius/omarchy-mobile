@@ -80,6 +80,11 @@ for why in "Connection timed out" "Method call timed out"; do
   startfail "Failed to start omamobile-hotspot.service: $why"
   [[ $(be on; echo "rc=$?") == "$nopin"$'\n'rc=1 ]] || fail "on with a prompt nobody answered ($why)"
 done
+# a phone in another language: systemctl answers in German unless it runs with LC_ALL=C
+stub systemctl 'case "$1" in show) cat "$ST/unit" ;; start)
+  if [[ ${LC_ALL:-} == C ]]; then echo "Failed to start $2: Connection timed out"; else echo "Fehler beim Starten von $2: Die Wartezeit für die Verbindung ist abgelaufen"; fi >&2; exit 1 ;; esac; true'
+[[ $(LC_ALL=de_DE.UTF-8 LANGUAGE=de be on) == "$nopin" ]] || fail "on with an unanswered prompt on a phone in another language"
+[[ $(LC_ALL=de_DE.UTF-8 LANGUAGE=de be set "New name" "newpassword") == "error: saved, but the hotspot is off now: the PIN was not entered" ]] || fail "set with an unanswered prompt on a phone in another language"
 cp "$tmp/systemctl.ok" "$tmp/bin/systemctl"
 # set while off: saved only
 echo inactive > "$ST/unit"; : > "$ST/log"

@@ -33,9 +33,10 @@ hsuuid() {
 # the PIN (50-omamobile-hotspot.rules); a cancelled or failed prompt makes systemctl say "Access denied" or
 # "Interactive authentication required". systemd gives a prompt 25 s, a fixed limit of its own; then systemctl says
 # "Connection timed out" or "Method call timed out", and a PIN typed later starts nothing.
+# LC_ALL=C: these are matched in English, whatever the phone's language.
 start_unit() {
   local err
-  err=$(timeout 150 systemctl start "$UNIT" 2>&1 >/dev/null) && return 0
+  err=$(LC_ALL=C timeout 150 systemctl start "$UNIT" 2>&1 >/dev/null) && return 0
   [[ $err == *'Access denied'* || $err == *'nteractive authentication'* || $err == *' timed out'* ]] && return 2
   return 1
 }
