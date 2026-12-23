@@ -94,7 +94,7 @@ the implemented detail page directly.
 
 The application reads the current theme's colors.toml and observes atomic theme
 replacements. Rounded corners follow Hyprland's read-only decoration:rounding
-option. Apart from the Display page's live refresh rate and the Accessibility page's animations switch (Omarchy's own toggle, which reloads Hyprland) it does not change compositor settings. A session D-Bus service handles
+option. Apart from the Display page's live refresh rate, the Keyboard page's layouts and switch key, and the Accessibility page's animations switch (Omarchy's own toggle, which reloads Hyprland) it does not change compositor settings. A session D-Bus service handles
 repeat launches.
 
 Copyright 2026 Marsel Nenaj, MIT; see LICENSE. Extracted from my own native
