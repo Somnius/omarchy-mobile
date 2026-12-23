@@ -86,10 +86,10 @@ done
 echo startfail > "$CASE_FILE"
 out=$(run set firewall on); has "$out" '"error":"could not turn the firewall on"'; has "$out" '"firewall":"off"'
 echo normal > "$CASE_FILE"; run set firewall on >/dev/null; grep -q '^ENABLED=yes' "$tmp/root/etc/ufw/ufw.conf"
-# the polkit rule: the PIN (AUTH_ADMIN_KEEP) for on and off, never YES, and only start of those two units
+# the polkit rule: the PIN (AUTH_ADMIN) for on and off, never YES, and only start of those two units
 rule=$src/vendor/polkit/50-omamobile-firewall.rules
 eq "$(grep -c 'polkit.Result' "$rule")" 1
-grep -q 'return polkit.Result.AUTH_ADMIN_KEEP;' "$rule"
+grep -q 'return polkit.Result.AUTH_ADMIN;' "$rule"
 ! grep -q 'Result.YES' "$rule" || { echo "FAIL: the firewall rule returns YES" >&2; exit 1; }
 grep -qF '/^omamobile-firewall@(on|off)\.service$/' "$rule"
 grep -q 'action.lookup("verb") == "start"' "$rule"

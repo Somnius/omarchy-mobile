@@ -142,7 +142,7 @@ set)
   fi
   # a failed set prints the state read again, with the error, so the page never keeps a stale state
   setfail() { local st; st=$(get); printf '{"error":"%s",%s\n' "$1" "${st#\{}"; exit 2; }
-  # systemctl may ask for a password here: the polkit rule answers AUTH_ADMIN_KEEP, so systemctl asks the session's
+  # systemctl may ask for a password here: the polkit rule answers AUTH_ADMIN, so systemctl asks the session's
   # polkit agent (the shell's PIN pad) and waits for the owner. systemd gives the prompt 25 s, a fixed limit of its
   # own, and a PIN typed later switches nothing. The unit then has TimeoutStartSec=60, so 122 s is only the backstop.
   # With the two reads around it (five systemctl calls of at most 2 s each: 10 s) and the read

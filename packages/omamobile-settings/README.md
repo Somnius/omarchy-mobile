@@ -53,8 +53,8 @@ A Security & privacy page turns the UFW firewall on or off and shows the SSH ser
 `sshd.service` and `omamobile-hotspot.service`. A switch starts `omamobile-firewall@on|off.service`, which runs
 `libexec/firewall` (installed as `/usr/lib/omamobile-settings/firewall`) as root: `ufw --force enable` or `ufw disable`,
 then reads `ufw.conf` back. The polkit rule `50-omamobile-firewall.rules` lets the active local user start those two
-instances only, and both On and Off ask for the PIN through the shell's polkit prompt (`auth_admin_keep`), so no
-other process in the session can switch the firewall without the owner. A cancelled PIN, or none within 25 s
+instances only, and both On and Off ask for the PIN through the shell's polkit prompt (`auth_admin`, every time), so
+no other process in the session can switch the firewall without the owner. A cancelled PIN, or none within 25 s
 (systemd's limit; a later one does nothing), leaves the firewall as it was and the page says so. On is refused, by
 the backend and again by the root helper, while `sshd.service` or `sshd.socket` is running or enabled (or its state
 can't be read) and no rule lets port 22 in on `usb0` ahead of any rule that could drop it (ufw is first match; IPv4,
