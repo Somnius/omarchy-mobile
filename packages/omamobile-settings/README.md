@@ -48,7 +48,7 @@ terminals' font size) and `omarchy-hyprland-toggle no-animations` (also blur and
 runs `backends/accessibility.sh`, which reads the size back from `~/.config/omarchy/shell.toml` and the animations from
 the running Hyprland, and puts the flag back when Hyprland didn't take it (with no running Hyprland it keeps the flag for the next start and says so). A control whose command is missing isn't shown.
 
-A fourth page, Ethernet, is for a USB Ethernet adapter (an RTL8153 through
+An Ethernet page is for a USB Ethernet adapter (an RTL8153 through
 r8152 on the Pixel 8 Pro, for one). Its row is always on the top level: dimmed
 and closed with "No cable / no adapter" while NetworkManager has no wired
 device, dimmed but open with an adapter and no cable, and otherwise showing
