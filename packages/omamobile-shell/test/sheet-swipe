@@ -19,6 +19,16 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/qs"
 cp "$here/../plugins/omamobile.quicksettings/SwipeDismiss.qml" \
   "$here/../plugins/omamobile.quicksettings/ScrimTap.qml" "$work/qs/"
+# The Bluetooth page's own swipe, cut from the panel with its rules, over a
+# stand-in for the few things of the panel it reads.
+{
+  printf '%s\n' 'import QtQuick' 'Item {' '  id: root' '  property bool opened: true' \
+    '  property string activeSheet: ""' '  property string actionKind: ""' \
+    '  property int closed: 0' '  property alias offset: panelSwipe.offset' '  function close() { closed++ }'
+  awk '/^      SwipeDismiss \{$/ { on = 1 } on { print } on && /^      \}$/ { exit }' \
+    "$here/../plugins/omamobile.quicksettings/BluetoothPanel.qml"
+  echo '}'
+} > "$work/qs/BluetoothSwipe.qml"
 cp "$here/sheet-swipe.qml" "$work/tst_sheet_swipe.qml"
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QML_DISABLE_DISK_CACHE=1
 "$runner" -import "$here/qml-stubs" -input "$work/tst_sheet_swipe.qml" "$@"

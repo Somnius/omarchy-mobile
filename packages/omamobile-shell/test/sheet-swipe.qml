@@ -49,11 +49,14 @@ Item {
   // The dimmed area beside a sheet, over everything while a test shows it.
   ScrimTap { id: beside; anchors.fill: parent; visible: false; onTapped: view.tapped++ }
 
+  // The Bluetooth page's swipe, over everything while a test shows it.
+  BluetoothSwipe { id: bluetooth; anchors.fill: parent; visible: false }
+
   TestCase {
     name: "SheetSwipe"
     when: windowShown
 
-    function init() { view.tapped = 0; beside.visible = false; swipe.flickSpeed = 0.8; view.closed = 0; swipe.allowed = true; swipe.slideOut = 0; view.opened = true; view.sheet = ""; swipe.visible = false; swipe.visible = true; list.positionViewAtBeginning() }
+    function init() { view.tapped = 0; beside.visible = false; bluetooth.visible = false; swipe.flickSpeed = 0.8; view.closed = 0; swipe.allowed = true; swipe.slideOut = 0; view.opened = true; view.sheet = ""; swipe.visible = false; swipe.visible = true; list.positionViewAtBeginning() }
 
     // Slow moves (16 ms apart), so only the distance counts.
     function slow(x, y, dy) {
@@ -150,6 +153,17 @@ Item {
       compare(swipe.offset, 0)
       mouseRelease(view, 200, 250)
       compare(view.closed, 0)
+    }
+    // Closing the Bluetooth page would end a pairing in progress.
+    function test_pairingKeepsBluetoothPage() {
+      bluetooth.visible = true
+      bluetooth.actionKind = "pair"
+      drag(200, 100, 150)
+      compare(bluetooth.closed, 0)
+      compare(bluetooth.offset, 0)
+      bluetooth.actionKind = ""
+      drag(200, 100, 150)
+      compare(bluetooth.closed, 1)
     }
     // 15 px stays under flickMin (20), so a fast move can never make it a flick.
     function test_shortSwipeSpringsBack() {
