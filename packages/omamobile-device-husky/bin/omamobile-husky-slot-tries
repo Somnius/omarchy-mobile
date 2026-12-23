@@ -7,13 +7,22 @@
 # marked successful, and nothing in Omamobile marks it. With no tries left it
 # goes back to the other slot (Android), which can wipe userdata (#252).
 # omamobile-slot-tries.service writes this script's output to
-# /run/omamobile-slot-tries once per boot, and omamobile-reboot asks first
-# when it says last-try=yes.
+# /run/omamobile-slot-tries once per boot. When it says last-try=yes, the shell
+# asks first: omamobile-reboot, and "Restart now" on the update sheet and the
+# Mobile network page.
 #
-# Prints one line: "slot=b tries=2 successful=no last-try=no". When it can't
-# tell, it prints "unknown: <why>" and still exits 0. Only the devinfo layout
-# checked on this phone, 3.15, is decoded; 3.19 has flag bits nobody has
-# explained yet (#804).
+# Don't copy this to the Pixel 9a (tegu) as it is: the question it leads to
+# tells people to run fastboot --set-active, and on the 9a any fastboot write
+# to slot B needs a word with Derek first.
+#
+# Prints "slot=b tries=2 successful=no last-try=no", then a second line,
+# "fastboot-keys=" and the sentence the question shows: how this phone's keys
+# get from Linux to fastboot (device/husky/BRINGUP-M1.md, test 23). The shell
+# takes one sentence of letters, digits, spaces and + , - with a full stop,
+# 160 characters at most, and shows its own neutral one for anything else.
+# When it can't tell, it prints only "unknown: <why>" and still exits 0. Only
+# the devinfo layout checked on this phone, 3.15, is decoded; 3.19 has flag
+# bits nobody has explained yet (#804).
 #
 # OMAMOBILE_SYS_BLOCK, OMAMOBILE_DEV and OMAMOBILE_BOOTCONFIG name other
 # places, for the tests.
@@ -43,3 +52,4 @@ tries=${b[at]} successful=no last=no
 ((b[at + 1] & 2)) && successful=yes
 [[ $successful == no ]] && ((tries <= 1)) && last=yes
 echo "slot=$slot tries=$tries successful=$successful last-try=$last"
+echo "fastboot-keys=Hold Power + Volume Up for 15-30 s, then Power + Volume Down."

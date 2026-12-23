@@ -59,6 +59,19 @@ echo "slot=b tries=1 successful=no last-try=yes" >"$t/tries"
 rc=0; run "$t/both" 2>/dev/null || rc=$?
 [[ $rc == 3 && $(wc -l <"$log") == 1 && $(cat "$log") == "omarchy-notification-send [-u] [critical] [--transient] "*"fastboot --set-active=b."* ]] || fail "on the last try it only asks (exit $rc, $(cat "$log"))"
 [[ $(cat "$log") == *" [--action] [Not now] [true] [--action] [Restart anyway] [omamobile-reboot] [--anyway]" ]] || fail "a tap on the card does nothing, the second button restarts ($(cat "$log"))"
+[[ $(cat "$log") == *"Get to fastboot with the phone's own keys, not the buttons below. To go on"* ]] || fail "without a sentence from the device package the text is neutral ($(cat "$log"))"
+# The same lines as test/last-try.js: which ask, and which second lines show
+while IFS= read -r line; do
+  printf '%b' "${line#* }" >"$t/tries"; rm -f "$asked"; rc=0
+  run "$t/both" 2>/dev/null || rc=$?
+  case ${line%% *} in
+    keys) [[ $rc == 3 && $(cat "$log") == *"not the buttons below: Hold Power + Volume Up for 15-30 s, then Power + Volume Down. To go on"* ]] ;;
+    neutral) [[ $rc == 3 && $(cat "$log") == *"the phone's own keys, not the buttons below. To go on"* ]] ;;
+    restart) [[ $rc == 0 && $(cat "$log") == "omarchy-system [reboot]" ]] ;;
+    *) false ;;
+  esac || fail "'$line' (exit $rc, $(cat "$log"))"
+done <"$here/test/last-try.cases"
+echo "slot=b tries=1 successful=no last-try=yes" >"$t/tries"; echo "$EPOCHSECONDS" >"$asked"
 # A double tap does nothing, a second tap a moment later restarts, and after a
 # minute it asks again
 rc=0; run "$t/both" 2>/dev/null || rc=$?

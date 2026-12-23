@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# The boots the running slot has left, for omamobile-reboot's question before
+# The boots the running slot has left, for the shell's question before
 # the last one (#252). Read once per boot: the bootloader changes the count
 # before Linux starts. devinfo is root's, and the restart buttons run as the
 # user, so the answer goes to /run. DeviceAllow lets this unit open the disks

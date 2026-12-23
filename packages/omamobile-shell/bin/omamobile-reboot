@@ -16,7 +16,10 @@
 # notification. Running it again 3 to 60 s later goes on, so the phone can
 # always be restarted, also where Omarchy shows no buttons on a notification
 # (4.0). Anything else in that file, no file, no XDG_RUNTIME_DIR to note the
-# question in, or a notification that can't be sent: it goes on.
+# question in, or a notification that can't be sent: it goes on. A second line
+# there, "fastboot-keys=" and one plain sentence, says how the phone's keys get
+# to fastboot. The two pages read the same file, by the same rules (LastTry.js),
+# ask on the page itself and then run this with --anyway.
 #
 #   omamobile-reboot [--poweroff] [--anyway]
 #   omamobile-reboot --help
@@ -28,7 +31,7 @@ action=reboot old=omarchy-system-reboot verb=reboot anyway=0
 for arg; do
   case $arg in
     -h|--help)
-      sed -n '3,26s/^# \{0,1\}//p' "$0"
+      sed -n '3,30s/^# \{0,1\}//p' "$0"
       exit 0
       ;;
     --poweroff) action=shutdown old=omarchy-system-shutdown verb=poweroff ;;
@@ -40,11 +43,19 @@ for arg; do
   esac
 done
 
-state=""
-[[ -r ${OMAMOBILE_SLOT_TRIES:-/run/omamobile-slot-tries} ]] &&
-  read -r state <"${OMAMOBILE_SLOT_TRIES:-/run/omamobile-slot-tries}"
-if ((!anyway)) && [[ $state == *" last-try=yes" ]]; then
-  slot=${state#slot=} slot=${slot%% *}
+# slot: set only on a last try. keys: how to get to fastboot, plain ASCII only,
+# since a notification can show markup.
+slot="" keys="Get to fastboot with the phone's own keys, not the buttons below."
+read_tries() {
+  local LC_ALL=C state="" line=""
+  local last='^slot=([ab]) (.+ )?last-try=yes$' sentence='^fastboot-keys=([A-Z][A-Za-z0-9 +,-]{1,158}\.)$'
+  { IFS= read -r state; IFS= read -r line; } <"$1"
+  [[ $state =~ $last ]] && slot=${BASH_REMATCH[1]}
+  [[ $line =~ $sentence ]] && keys="Get to fastboot with the phone's keys, not the buttons below: ${BASH_REMATCH[1]}"
+}
+tries=${OMAMOBILE_SLOT_TRIES:-/run/omamobile-slot-tries}
+[[ -r $tries ]] && read_tries "$tries"
+if ((!anyway)) && [[ -n $slot ]]; then
   again=(omamobile-reboot --anyway) label="Restart anyway"
   [[ $verb == poweroff ]] && again+=(--poweroff) label="Power off anyway"
   # asked: when the question was last shown. A second tap goes on, a double
@@ -65,7 +76,7 @@ if ((!anyway)) && [[ $state == *" last-try=yes" ]]; then
     [[ $sender == *--transient* ]] && options=(--transient)
     [[ $sender == *--action* ]] && actions=(--action "Not now" true --action "$label" "${again[@]}")
     if omarchy-notification-send -u critical "${options[@]}" "The next boot may start Android" \
-      "In fastboot, run on a computer: fastboot --set-active=$slot. Slot $slot is on its last try, and Android can wipe your data. Get to fastboot with the phone's side keys, not the buttons below. To go on anyway, try again within a minute." \
+      "In fastboot, run on a computer: fastboot --set-active=$slot. Slot $slot is on its last try, and Android can wipe your data. $keys To go on anyway, try again within a minute." \
       "${actions[@]}"; then
       echo "omamobile-reboot: not done, the next boot uses slot $slot's last try; run it again within a minute, or with --anyway, to go on" >&2
       exit 3

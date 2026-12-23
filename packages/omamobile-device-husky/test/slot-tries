@@ -16,6 +16,7 @@ devinfo() {  # devinfo HEADER SLOTS, both as \x.. strings
   chmod 400 "$t/dev/sdd1"; before=$(sha256sum "$t/dev/sdd1")
 }
 slot() { printf 'androidboot.mode = "normal"\nandroidboot.slot_suffix = "_%s"\n' "$1" >"$t/bootconfig"; }
+keys=$'\nfastboot-keys=Hold Power + Volume Up for 15-30 s, then Power + Volume Down.'
 is() {  # is EXPECTED WHAT
   local out
   out=$(OMAMOBILE_SYS_BLOCK=$t/sys OMAMOBILE_DEV=$t/dev OMAMOBILE_BOOTCONFIG=$t/bootconfig bash bin/omamobile-husky-slot-tries) || fail "$2: exit $?"
@@ -24,12 +25,12 @@ is() {  # is EXPECTED WHAT
 }
 v315='DEVI\x03\x00\x0f\x00' v319='DEVI\x03\x00\x13\x00'
 slot b
-devinfo "$v315" '\x01\x0a\x00\x00\x02\x04\x00\x00'; is "slot=b tries=2 successful=no last-try=no" "two tries left"
-devinfo "$v315" '\x01\x0a\x00\x00\x02\x06\x00\x00'; is "slot=b tries=2 successful=yes last-try=no" "marked"
-devinfo "$v315" '\x01\x0a\x00\x00\x01\x04\x00\x00'; is "slot=b tries=1 successful=no last-try=yes" "one try left"
-devinfo "$v315" '\x01\x0a\x00\x00\x00\x04\x00\x00'; is "slot=b tries=0 successful=no last-try=yes" "no try left"
-devinfo "$v315" '\x01\x0a\x00\x00\x01\x06\x00\x00'; is "slot=b tries=1 successful=yes last-try=no" "marked, with one try"
-slot a; is "slot=a tries=1 successful=yes last-try=no" "slot A reads its own bytes"
+devinfo "$v315" '\x01\x0a\x00\x00\x02\x04\x00\x00'; is "slot=b tries=2 successful=no last-try=no""$keys" "two tries left"
+devinfo "$v315" '\x01\x0a\x00\x00\x02\x06\x00\x00'; is "slot=b tries=2 successful=yes last-try=no""$keys" "marked"
+devinfo "$v315" '\x01\x0a\x00\x00\x01\x04\x00\x00'; is "slot=b tries=1 successful=no last-try=yes""$keys" "one try left"
+devinfo "$v315" '\x01\x0a\x00\x00\x00\x04\x00\x00'; is "slot=b tries=0 successful=no last-try=yes""$keys" "no try left"
+devinfo "$v315" '\x01\x0a\x00\x00\x01\x06\x00\x00'; is "slot=b tries=1 successful=yes last-try=no""$keys" "marked, with one try"
+slot a; is "slot=a tries=1 successful=yes last-try=no""$keys" "slot A reads its own bytes"
 slot b
 devinfo "$v319" '\x03\x08\x00\x00\x01\x04\x00\x00'; is "unknown: devinfo layout 3.19" "an unchecked layout"
 devinfo 'XXXX\x03\x00\x0f\x00' '\x01\x0a\x00\x00\x01\x04\x00\x00'; is "unknown: devinfo has no DEVI magic" "no magic"
@@ -42,4 +43,4 @@ code=$(grep -v '^ *#' bin/omamobile-husky-slot-tries)
 ! grep -qE 'blockdev|\bdd\b|\btee\b|bootctl|[^<&2]>[^&]' <<<"$(sed 's/2>\/dev\/null//g' <<<"$code")" || fail "the script writes something"
 u=vendor/systemd/system/omamobile-slot-tries.service
 [[ $(grep '^Device' $u) == $'DevicePolicy=closed\nDeviceAllow=block-sd r' ]] || fail "the unit can open the disks for more than reading"
-echo "ok - slot-tries: the bytes from #252, unknown layouts and unreadable devinfo say so, and nothing is written"
+echo "ok - slot-tries: the bytes from #252, unknown layouts and unreadable devinfo say so, the keys come after a known state, and nothing is written"
