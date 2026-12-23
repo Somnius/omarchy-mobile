@@ -115,3 +115,5 @@ echo "# tests/rootfs-first-boot"
 tests/rootfs-first-boot
 echo "# tests/malibu-stock-kms-probe"
 tests/malibu-stock-kms-probe
+echo "# tests/husky-deadman-blocked"   # the charger check reads modprobe's configuration, not the files
+tests/husky-deadman-blocked
