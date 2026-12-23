@@ -98,6 +98,7 @@ Item {
   }
   Loader {
     source: Qt.resolvedUrl("../omamobile.back/BackLinkClient.qml")
+    // qmllint disable missing-property
     onLoaded: {
       item.name = "update"
       item.takesKeyboard = true
@@ -105,6 +106,7 @@ Item {
       item.homeHandler = function() { if (root.page === "auth") return false; root.dismiss() }
       item.active = Qt.binding(function() { return root.opened })
     }
+    // qmllint enable missing-property
   }
 
   // `shell call omamobile.update snapshot ''`: page and progress, never the PIN.
