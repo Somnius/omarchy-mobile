@@ -2,8 +2,8 @@
 
 The Pixel 7 (panther) and the Pixel 8 Pro (husky) have a Samsung MFC, the
 block that decodes and encodes video so the CPU doesn't have to. The kernel
-describes it (linux-omamobile [#250](https://github.com/derekross/linux-omamobile/pull/250)
-for panther, [#289](https://github.com/derekross/linux-omamobile/pull/289)
+describes it (linux-omamobile [#250](https://github.com/omamobile/linux-omamobile/pull/250)
+for panther, [#289](https://github.com/omamobile/linux-omamobile/pull/289)
 for husky) but leaves it **off**. This page is for an owner of a development
 phone who wants to turn it on anyway.
 
@@ -50,7 +50,7 @@ Two husky limits:
   pd_mfc is described.
 - The overlay switches on a 256 MiB reusable pool below 4 GiB that the
   kernel describes but leaves disabled
-  ([#297](https://github.com/derekross/linux-omamobile/pull/297)). The
+  ([#297](https://github.com/omamobile/linux-omamobile/pull/297)). The
   display pool fits beside it with no room to spare, so don't combine it
   with other overlays that reserve memory in that range.
 
@@ -124,7 +124,7 @@ ffmpeg -i in.mp4 -c:v h264_v4l2m2m -b:v 4M out.mp4    # encode
 
 `mpv --hwdec=v4l2m2m-copy` and GStreamer's `v4l2h264dec` go through the same
 interface; both were tried on the 128 MiB pool (the mpv runs on screen
-were let run to 75 C) ([#289](https://github.com/derekross/linux-omamobile/pull/289)), not yet with 256 MiB.
+were let run to 75 C) ([#289](https://github.com/omamobile/linux-omamobile/pull/289)), not yet with 256 MiB.
 
 Keep an eye on the heat: the four-at-once run was stopped at 60 C, and power
 draw isn't measured.

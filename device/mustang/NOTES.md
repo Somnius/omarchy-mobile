@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Pixel 10 Pro XL (mustang) bring-up notes
 
-Findings for the Pixel 10 Pro XL port (SoC laguna, Tensor G5), newest first. Tracking issue: [#18](https://github.com/derekross/omamobile/issues/18). Nothing here has booted or flashed anything of ours: stage 0 is read-only.
+Findings for the Pixel 10 Pro XL port (SoC laguna, Tensor G5), newest first. Tracking issue: [#18](https://github.com/omamobile/omamobile/issues/18). Nothing here has booted or flashed anything of ours: stage 0 is read-only.
 
 The parts below are a fact dump. A fact that a tool printed is marked [V], with its source. Every inference, hypothesis and open question is kept out of them and collected in "Interpretation and open questions" near the end, as items I1 to I21; a fact that has one points to it. Anything about the Tensor G5 that is not marked [V] is unverified.
 
@@ -9,7 +9,7 @@ The parts below are a fact dump. A fact that a tool printed is marked [V], with 
 
 - `F/`: Google's factory image for the same build ID, `mustang-cp3a.261005.005-factory-099acc44.zip` (SHA-256 `099acc44e2f87fe2735d92952081d64550ff08b4a6390bb6b001c8451695657e`, checked against Google's page), read on the laptop with `unzip`, `unpack_bootimg`, `avbtool`, `dtc` and `mkdtboimg`. Nothing was run on the phone for these.
 - `R/`: read-only `adb` and `fastboot` queries of the phone, by exact name (no `getprop` dump, no `fastboot getvar all`, no shell with write access): facts only, no serial, IMEI or MACs. The phone runs GrapheneOS's own build, so a build fact (the kernel string, say) can differ from Google's. Hardware facts (SoC, board revision, which `dtbo` entry) don't.
-- `K/`: `arch/arm64/boot/dts/exynos/google/gs201.dtsi` from the `omamobile` branch of [linux-omamobile](https://github.com/derekross/linux-omamobile), as the reference for the comparison in part 4.
+- `K/`: `arch/arm64/boot/dts/exynos/google/gs201.dtsi` from the `omamobile` branch of [linux-omamobile](https://github.com/omamobile/linux-omamobile), as the reference for the comparison in part 4.
 
 ## How this was produced
 
@@ -28,7 +28,7 @@ dtc -I dtb -O dts -o 00.dts 00.dtb                   # decompile a base DTB
 mkdtboimg dump dtbo.img -b entry                     # the board dtbo table, one file per entry
 ```
 
-The `dtb` section of `vendor_kernel_boot` is several DTBs back to back. Each starts with the magic `0xd00dfeed` and carries its total size as a big-endian 32-bit number at offset 4, so a short loop splits them (two DTBs here). Compatible strings were collected with `grep -o 'compatible = "[^;]*;'` on the decompiled files and compared with `comm` on the sorted lists. `gs201.dtsi` came from `raw.githubusercontent.com/derekross/linux-omamobile/omamobile/arch/arm64/boot/dts/exynos/google/gs201.dtsi` (`K/`).
+The `dtb` section of `vendor_kernel_boot` is several DTBs back to back. Each starts with the magic `0xd00dfeed` and carries its total size as a big-endian 32-bit number at offset 4, so a short loop splits them (two DTBs here). Compatible strings were collected with `grep -o 'compatible = "[^;]*;'` on the decompiled files and compared with `comm` on the sorted lists. `gs201.dtsi` came from `raw.githubusercontent.com/omamobile/linux-omamobile/omamobile/arch/arm64/boot/dts/exynos/google/gs201.dtsi` (`K/`).
 
 **Phone** (`R/`, parts 2, 3 and 5), read-only, by exact name:
 
@@ -41,27 +41,6 @@ fastboot getvar <name>          # only the variables named in part 3; never getv
 ```
 
 **The live-versus-factory comparison** (part 5): `fdtoverlay -i 01.dtb -o merged_01.dtb entry.30` merges the B0 base tree with the MP board overlay, `fdtget -l merged_01.dtb /` lists its top-level nodes, and `comm` against the phone's node names (sorted) shows what is only live (`-13`) and what is only in the factory tree (`-23`). Repeat with `00.dtb` for A0.
-
-## 2026-12-15: upstream Wave 1 & Wave 2 submission status
-
-Stacked clean-room kernel and userspace series submitted upstream against [#18](https://github.com/derekross/omamobile/issues/18):
-
-- **Kernel (`derekross/linux-omamobile`, target `omamobile`):**
-  - PowerVR Volcanic GPU core (`drm/imagination`): [kernel #416](https://github.com/derekross/linux-omamobile/pull/416)
-  - Base SoC, CPM mailboxes/clocks/resets/pinctrl/power, GIA, and `lga-mustang.dts` / `lga-rango.dts`: [kernel #417](https://github.com/derekross/linux-omamobile/pull/417)
-  - UFS, PCIe, and Wi-Fi (`brcmfmac`): [kernel #418](https://github.com/derekross/linux-omamobile/pull/418)
-  - SmartDV SPMI, MAX77779 fuel gauge/charger/JEITA safety, and CPM thermal: [kernel #419](https://github.com/derekross/linux-omamobile/pull/419)
-  - DC9x00/DSI2H/CD-PHY display (reconciled with Malibu `#402`/`#403`, adding DSC & dual-panel handoff) and touch: [kernel #420](https://github.com/derekross/linux-omamobile/pull/420)
-  - CPU/fabric DVFS, PSCI idle, RTC, and s2idle blockers: [kernel #421](https://github.com/derekross/linux-omamobile/pull/421)
-  - GPU PFSM clock & GPU DTS nodes: [kernel #422](https://github.com/derekross/linux-omamobile/pull/422)
-  - GSA mailbox, AoC DSP/audio, and Bluetooth (`hci_lga_aoc`): [kernel #423](https://github.com/derekross/linux-omamobile/pull/423)
-  - S5400i (`s5400`) modem IPC/PCIe/PMIC SPMI stack: [kernel #424](https://github.com/derekross/linux-omamobile/pull/424)
-- **Userspace (`derekross/omamobile`, target `main`):**
-  - Device descriptors, bring-up `.dtso` overlays, and `omamobile-device-{mustang,rango}` (thermal/JEITA/80%-bypass guard, coex, session wrappers): [#1461](https://github.com/derekross/omamobile/pull/1461)
-  - Foldable shell & Hyprland monitor handoff: [#1459](https://github.com/derekross/omamobile/pull/1459)
-  - FreePVR Volcanic Vulkan ICD (`mesa-freepvr`): [#1455](https://github.com/derekross/omamobile/pull/1455)
-  - `omamobile-modem-sit` Google Fi MVNO + `S5400i` plan: [#1456](https://github.com/derekross/omamobile/pull/1456)
-- **Verification scope:** Wave 1 kernel PRs passed offline `tools/kernel-pr-check` (`checkpatch.pl --strict`, `W=1`, `dt_binding_check`, `dtbs_check`, zero new warnings); Wave 2 userspace PRs passed offline `tools/pr-check`, `tests/packages` for touched testable packages, and offline `tests/all` suites (standard missing-fixture skips only where built rootfs/mkbootimg/locale fixtures are absent in container); fresh `tools/phone-smoke` against the rebased upstream PR commits remains pending review/boot testing.
 
 ## 2026-11-24: stage 0, rooted stock Android 17 captures (resolving I1–I21)
 
