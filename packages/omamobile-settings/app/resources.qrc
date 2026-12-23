@@ -13,6 +13,9 @@
     <file>icons/pin.svg</file>
     <file>icons/nfc.svg</file>
     <file>catalog.json</file>
+    <file>credits.json</file>
+    <file>CreditsPage.qml</file>
+    <file>DisclaimerPage.qml</file>
     <file>icons/system.svg</file>
     <file>SettingsStyle.qml</file>
   <file>SettingsButton.qml</file>
