@@ -23,6 +23,8 @@ install -Dm644 vendor/NetworkManager/conf.d/zz-omamobile-wifi-powersave.conf \
   "$destination/etc/NetworkManager/conf.d/zz-omamobile-wifi-powersave.conf"
 install -Dm644 vendor/systemd/sleep.conf.d/10-omamobile.conf \
   "$destination/usr/lib/systemd/sleep.conf.d/10-omamobile.conf"
+install -Dm644 vendor/systemd/system/service.d/10-omamobile-husky-sleep-watchdog.conf \
+  "$destination/usr/lib/systemd/system/service.d/10-omamobile-husky-sleep-watchdog.conf"
 install -Dm755 vendor/systemd/system-sleep/omamobile-husky-nfc \
   "$destination/usr/lib/systemd/system-sleep/omamobile-husky-nfc"
 install -Dm644 vendor/modprobe.d/omamobile-husky-clk-acpm.conf \
@@ -58,6 +60,9 @@ install -Dm644 vendor/feedbackd/themes/google,zuma-husky.json \
   "$destination/usr/share/feedbackd/themes/google,zuma-husky.json"
 install -Dm644 vendor/glib-2.0/schemas/50_omamobile-device-husky.gschema.override \
   "$destination/usr/share/glib-2.0/schemas/50_omamobile-device-husky.gschema.override"
+install -Dm755 bin/omamobile-wlan-mac "$destination/usr/bin/omamobile-wlan-mac"
+install -Dm644 vendor/udev/rules.d/80-omamobile-wlan-mac.rules \
+  "$destination/usr/lib/udev/rules.d/80-omamobile-wlan-mac.rules"
 install -Dm644 vendor/udev/rules.d/80-omamobile-husky-sensors.rules \
   "$destination/usr/lib/udev/rules.d/80-omamobile-husky-sensors.rules"
 install -Dm644 vendor/systemd/system/plymouth-quit.service.d/10-omamobile-retain-splash.conf \
