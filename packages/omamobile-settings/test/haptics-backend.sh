@@ -120,6 +120,19 @@ eq "$(run get)" "$other"
 eq "$(run set level high)" "$other"
 eq "$(cat "$tmp/theme")" custom
 eq "$(sha256sum "$own" "$tmp/calls")" "$before"
+# so is a default.json of the user's own, which feedbackd reads instead of the device theme
+users=$(dirname "$own")/default.json; echo '{"name":"default","profiles":[]}' > "$users"
+for t in default omamobile-keys; do
+  printf %s "$t" > "$tmp/theme"
+  for v in get "set level high"; do
+    # shellcheck disable=SC2086
+    [[ $(run $v) == '{"error":"you have a feedbackd theme of your own'* ]] || { echo "FAIL: $v with the user's default.json" >&2; exit 1; }
+  done
+  eq "$(cat "$tmp/theme")" "$t"
+done
+eq "$(cat "$users")" '{"name":"default","profiles":[]}'
+eq "$(sha256sum "$own" "$tmp/calls")" "$before"
+rm "$users"
 printf omamobile-keys > "$tmp/theme"
 
 # the theme directory takes no new file: a plain error, the theme as it was, no temporary file left. Root writes

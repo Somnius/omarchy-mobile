@@ -14,8 +14,8 @@
 # /usr/share/feedbackd/themes named after the device tree's compatible, with a VibraPattern for button-pressed and
 # key-pressed in its "quiet" profile (feedbackd plays "quiet" entries in its "full" profile too).
 # set writes a theme of its own, omamobile-keys, with those two entries only, and selects it in GSettings; its
-# parent "default" brings in the device theme and then feedbackd's own. A theme the user chose is left alone: get and
-# set refuse. feedbackd's profile, and so whether calls, messages and alarms ring, is never touched.
+# parent "default" brings in the device theme and then feedbackd's own. A theme the user chose, in GSettings or as a
+# default.json in the same directory, is left alone: get and set refuse. feedbackd's profile, and so whether calls, messages and alarms ring, is never touched.
 # feedbackd reads its themes again on SIGHUP and is not restarted.
 # The test runs a copy of this script with `fake` set to a scratch root (for /usr/share and /sys) and its own
 # gsettings, pgrep and fbcli first in PATH. Nothing in the environment sets it.
@@ -102,6 +102,8 @@ if ! theme=$(selected) || ! device=$(device_theme) || ! level=$(level_in "$devic
   printf '{"available":false}\n'
   exit 0
 fi
+# A default.json of the user's own takes the place of the device theme (and of feedbackd's default) in feedbackd.
+[[ ! -e ${own%/*}/default.json ]] || fail "you have a feedbackd theme of your own (default.json); it is left alone"
 case $theme in
   "'default'") ;;
   # Our file missing or broken: "custom", so the page stays and a level can be set again.

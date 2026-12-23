@@ -54,7 +54,7 @@ through the same runner. The row is hidden unless feedbackd is installed and the
 device theme (`/usr/share/feedbackd/themes/COMPATIBLE.json`) with a `VibraPattern` for `button-pressed` and
 `key-pressed` in its `quiet` profile. A level is written, never above 0.125 or 60 ms in total, to a theme of its own,
 `~/.config/feedbackd/themes/omamobile-keys.json`, on top of the device theme, and that theme is selected in GSettings.
-If another theme is selected there, the row is hidden and nothing is changed (`gsettings reset org.sigxcpu.feedbackd theme`
+With a `default.json` of the user's own in that directory, or if another theme is selected there, the row is hidden and nothing is changed (`gsettings reset org.sigxcpu.feedbackd theme`
 brings it back). It never touches feedbackd's profile, so calls, messages and alarms ring as before. feedbackd reads the
 new level on SIGHUP and is not restarted, so a feedback in progress goes on.
 
