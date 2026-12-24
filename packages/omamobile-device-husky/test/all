@@ -333,7 +333,8 @@ w5=$(writes)
 # now a write sticks, as on a computer's port
 : >"$uh/sticks"
 for ((i = 0; i < 300; i++)); do [[ $(<"$uh/sw") == 0x09 ]] && break; sleep 0.1; done
-looks; w6=$(writes); looks; w7=$(writes)
+# 24 looks are at least 2.4 s: two AGAIN periods
+w6=$(writes); looks; looks; looks; w7=$(writes)
 kill "$uhp" 2>/dev/null || :; wait "$uhp" 2>/dev/null || :
 trap 'rm -rf "$tmp"' EXIT
 (( w5 >= 3 )) || fail "the USB rescue writes a held value again every AGAIN s ($w5): $(cat "$uh/log")"
