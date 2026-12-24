@@ -282,6 +282,42 @@ rescue_until_write "$up"
 wait
 [[ -s $up/writes ]] || fail "the USB rescue closes the switch after a quiet unplug and replug: $(cat "$up/log")"
 pass "the USB rescue closes the switch within seconds of a quiet unplug and replug while plugged"
+# A chip that puts the switch back after the write (#448, a wall charger):
+# one write and one line, not one of each at every look. A new value, or an
+# unplug and a replug, gets a new write, and so does a write that failed.
+uh=$tmp/usbheld; mkdir -p "$uh/bin" "$uh/sys/bus/i2c/devices" "$uh/dev/10cb0000.i2c/i2c-7"
+ln -s "$uh/dev/10cb0000.i2c/i2c-7" "$uh/sys/bus/i2c/devices/i2c-7"
+echo 0x24 >"$uh/sw"; echo 0x60 >"$uh/vbus"; : >"$uh/looks"
+printf '#!/bin/sh\nexit 0\n' >"$uh/bin/udevadm"
+printf '#!/bin/sh\n[ "$5" = 0xb5 ] || { echo x >>%s/looks; exec cat %s/sw; }\ncat %s/vbus\n' "$uh" "$uh" "$uh" >"$uh/bin/i2cget"
+printf '#!/bin/sh\necho "$@" >>%s/writes\n[ ! -e %s/broken ]\n' "$uh" "$uh" >"$uh/bin/i2cset"
+chmod +x "$uh/bin/"*
+writes() { if [[ -e $uh/writes ]]; then wc -l <"$uh/writes"; else echo 0; fi; }
+put() { echo "$2" >"$uh/new"; mv "$uh/new" "$uh/$1"; }
+# Wait for 8 more looks (30 s at most), so a slow machine changes nothing.
+looks() {
+  local n i
+  n=$(wc -l <"$uh/looks")
+  for ((i = 0; i < 300; i++)); do
+    (( $(wc -l <"$uh/looks") >= n + 8 )) && return
+    sleep 0.1
+  done
+  fail "the USB rescue stopped looking: $(cat "$uh/log")"
+}
+PATH="$uh/bin:$PATH" OMAMOBILE_USB_RESCUE_SYS="$uh/sys" OMAMOBILE_USB_RESCUE_POLL=0.1 \
+  bash bin/omamobile-usb-rescue >"$uh/log" 2>&1 &
+uhp=$!
+trap 'kill "$uhp" 2>/dev/null; rm -rf "$tmp"' EXIT
+looks; w1=$(writes)
+put sw 0x00; looks; w2=$(writes)
+put vbus 0x00; looks; put vbus 0x60; looks; w3=$(writes)
+: >"$uh/broken"; put sw 0x24; looks; w4=$(writes)
+kill "$uhp" 2>/dev/null || :; wait "$uhp" 2>/dev/null || :
+trap 'rm -rf "$tmp"' EXIT
+[[ $w1 == 1 && $w2 == 2 && $w3 == 3 ]] || fail "the USB rescue writes once per value and plug, not $w1 $w2 $w3: $(cat "$uh/log")"
+(( w4 >= 5 )) || fail "the USB rescue tries a failed write again ($w4): $(cat "$uh/log")"
+[[ $(grep -c 'went back to 0x24: leaving it' "$uh/log") == 1 ]] || fail "the USB rescue says once that it leaves the switch: $(cat "$uh/log")"
+pass "the USB rescue leaves a switch the chip puts back, until it changes or VBUS goes away"
 # A gadget stuck in "default" with VBUS valid and the switch closed (seen
 # 2026-11-26: the host could not enumerate it until a reboot) gets its
 # pull-up cycled through soft_connect, at most TRIES times, and is left on.

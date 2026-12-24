@@ -23,9 +23,13 @@
 # A third (#757, seen once): a cold start after a replug while the phone was
 # off left the UDC "not attached" with current_speed "full-speed", the switch
 # at 0x09 and VBUS valid; the host failed to enumerate (error -71) until the
-# gadget was re-attached. That state gets the same reconnect. A wall charger
-# should also leave the UDC "not attached" (not checked on a phone), so only
+# gadget was re-attached. That state gets the same reconnect. A boot on
+# a wall charger also leaves the UDC "not attached" (#448), so only
 # full-speed counts.
+# On some chargers with no host behind them the switch reads 0x24 again at
+# the next look after every write (#448; 41,600 writes in 23 h on a Pixel 8
+# Pro), so a value that comes back after a write is left alone until it
+# changes or VBUS goes away.
 # A UDC state change sends no udev event (only sysfs_notify), so while VBUS
 # is valid and the state is not "configured" it looks every 2 s instead.
 set -uo pipefail
@@ -64,6 +68,8 @@ udc_dir() { local d; for d in "$SYS"/class/udc/*; do [[ -e $d/soft_connect ]] &&
 STUCK=${OMAMOBILE_USB_RESCUE_STUCK:-10}
 TRIES=${OMAMOBILE_USB_RESCUE_TRIES:-3}
 stuck_since= tries=0 off=
+# The switch value last written over, and whether its return was logged.
+held= told=
 # Monotonic seconds: bash's SECONDS follows the wall clock (NTP, resume).
 mono() { local u; read -r u _ < /proc/uptime; echo "${u%%.*}"; }
 # Never leave the gadget's pull-up off, whatever stops the script.
@@ -101,8 +107,16 @@ while :; do
   now="usbsw=${sw:-?} vbus=$vb udc=$udc"
   [[ $now != "$last" ]] && { log "$now"; last=$now; }
   if (( vb == 1 )) && [[ -n $sw && $sw != 0x09 ]]; then
-    log "VBUS valid, USBSW_CTRL $sw: closing the data switch"
-    i2cset -f -y "$bus" $tcpc 0x93 0x09
+    if [[ $sw != "$held" ]]; then
+      log "VBUS valid, USBSW_CTRL $sw: closing the data switch"
+      # a write that failed is tried again at the next look
+      i2cset -f -y "$bus" $tcpc 0x93 0x09 && { held=$sw; told=; }
+    elif [[ -z $told ]]; then
+      log "USBSW_CTRL went back to $sw: leaving it until it changes or VBUS goes away"
+      told=1
+    fi
+  elif (( vb == 0 )) || [[ $sw == 0x09 ]]; then
+    held=
   fi
   wait_s=$RECHECK
   udc_state; st=$udc
