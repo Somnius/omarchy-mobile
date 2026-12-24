@@ -515,6 +515,17 @@ gpio5_set() {   # gpio5_set 0|1; returns 1 when the readback disagrees
   kill "$p" 2>/dev/null; wait "$p" 2>/dev/null
   [[ $(gpio5_get) == "$1" ]]
 }
+# what modprobe itself reads, not the files: a file in /etc/modprobe.d hides
+# the one with the same name in /usr/lib/modprobe.d. The folders are named to
+# leave out /run/modprobe.d, which is empty after the reset. modprobe runs the
+# first install line, so every one must be false or true: any other command
+# may load the driver.
+charger_blocked() {
+  modprobe -C /etc/modprobe.d -C /usr/local/lib/modprobe.d -C /usr/lib/modprobe.d -c 2>/dev/null |
+    awk '$1 == "blacklist" && $2 == "max77759_charger" {b=1}
+         $1 == "install" && $2 == "max77759_charger" {if ($0 ~ /^install max77759_charger (\/usr)?\/bin\/(false|true)[ \t]*$/) i=1; else bad=1}
+         END {exit !(b || (i && !bad))}'
+}
 
 # ---- charger registers: saved before the step, written back by the undo ----
 # 0xbb CHG_CNFG_02 (fast-charge current), 0xbd CNFG_04 (float voltage),
@@ -583,8 +594,8 @@ preflight() {   # preflight STEP
   [[ $1 != b4-tcpm && $1 != b5-host ]] && charger_loaded && { refuse "max77759_charger is already loaded"; return 1; }
   # the recovery boot depends on the charger being blocked at boot (the drill proves it)
   if [[ $1 != noop ]]; then
-    grep -qsE '^(install|blacklist) max77759_charger( |$)' /etc/modprobe.d/*.conf /usr/lib/modprobe.d/*.conf ||
-      { refuse "max77759_charger is not blocked in modprobe.d (blacklist, or install ... /bin/false): a reset would not boot with the charger blocked"; return 1; }
+    charger_blocked ||
+      { refuse "max77759_charger is not blocked in modprobe's configuration (blacklist, or only install ... /bin/false; /run/modprobe.d doesn't count; a file in /etc/modprobe.d replaces the package's file of the same name): a reset would not boot with the charger blocked"; return 1; }
   fi
   [[ $1 == noop || $1 == wd-drill ]] && return 0
   lsmod | grep -q '^max77759 ' || { refuse "max77759 (MFD) not loaded"; return 1; }
