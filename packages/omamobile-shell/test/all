@@ -700,7 +700,11 @@ keeper=0
 # (the fake passwd now also waits for the test, so the scan can't outlast it)
 for p in $(pgrep -u "$(id -u)" -x cat); do
   d=/proc/$p
-  if [[ $(readlink "$d/cwd" 2>/dev/null) == "$fake/run" && $(readlink "$d/fd/0" 2>/dev/null) == */ptmx && $(tr '\0' ' ' <"$d/cmdline" 2>/dev/null) == "cat " ]]; then keeper=1; fi
+  # under qemu-user (arm64 builds on x86) the cmdline is
+  # "/usr/bin/qemu-aarch64-static /usr/sbin/cat cat ": allow that prefix, still only cat
+  cl=$(tr '\0' ' ' 2>/dev/null <"$d/cmdline") || continue
+  if [[ $(readlink "$d/cwd" 2>/dev/null) == "$fake/run" && $(readlink "$d/fd/0" 2>/dev/null) == */ptmx ]] &&
+     [[ $cl == "cat " || $cl =~ ^/[^\ ]*/qemu-aarch64(-static)?\ /[^\ ]*/cat\ cat\ $ ]]; then keeper=1; fi
 done
 (( keeper )) || fail "the keeper is a plain cat on the pty, not the python that held the PINs"
 touch "$fake/release"
@@ -871,6 +875,16 @@ rc=0; XDG_CACHE_HOME=$loc/d OMAMOBILE_WHERE_AM_I=$loc/none bash plugins/omamobil
   || fail "locate.sh reports no position"
 rc=0; XDG_CACHE_HOME=$loc/d OMAMOBILE_WHERE_AM_I=$loc/missing bash plugins/omamobile.home/locate.sh >/dev/null 2>&1 || rc=$?; [[ $rc == 2 ]] \
   || fail "locate.sh reports GeoClue missing"
+# The hint to turn Location on only when the switch is off.
+mkdir "$loc/bin"
+for sw in enabled disabled; do
+  printf '#!/bin/sh\n[ "$*" = "is-enabled omamobile-gnss-nmea.socket" ] && echo %s\n' "$sw" >"$loc/bin/systemctl"; chmod +x "$loc/bin/systemctl"
+  said=$(PATH="$loc/bin:$PATH" XDG_CACHE_HOME=$loc/d OMAMOBILE_WHERE_AM_I=$loc/none bash plugins/omamobile.home/locate.sh 2>&1 >/dev/null) || :
+  case $sw in
+    enabled) [[ $said == "No position found" ]] || fail "locate.sh with Location on doesn't say to turn it on (got: $said)" ;;
+    disabled) [[ $said == *"turn Location on"* ]] || fail "locate.sh with Location off says to turn it on (got: $said)" ;;
+  esac
+done
 rm -rf "$loc"
 pass "weather location helper"
 
@@ -1310,6 +1324,16 @@ if [[ -n $lua ]]; then
   done
   rm -rf "$dk"
   pass "phone.lua on Omarchy 4.5: Alt + Space and the migration's F9 are for hardware keyboards; the owner's own F9 is left alone"
+  op=$(mktemp -d)
+  mkdir -p "$op/plain/.config/hypr" "$op/own/.config/hypr" "$op/commented/.config/hypr"
+  printf 'o.bind("SUPER + X", "x", "y")\n' > "$op/plain/.config/hypr/bindings.lua"
+  printf 'o.rebind("SUPER + SHIFT + SLASH", "My passwords", "keepassxc")\n' > "$op/own/.config/hypr/bindings.lua"
+  printf '%s\n' '-- o.rebind("SUPER + SHIFT + SLASH", "My passwords", "keepassxc")' > "$op/commented/.config/hypr/bindings.lua"
+  for sc in installed:plain own:own commented:commented absent:plain; do
+    out=$(SCENARIO=${sc%%:*} HOME=$op/${sc##*:} "$lua" test/phone-1password.lua) || { grep -v '^ok' <<<"$out"; rm -rf "$op"; fail "phone.lua 1Password hotkey (${sc%%:*})"; }
+  done
+  rm -rf "$op"
+  pass "phone.lua: 1Password hotkey routes through omamobile-launch unless the owner bound it"
 else
   pass "phone.lua window rules # SKIP no lua"
 fi
@@ -1422,6 +1446,9 @@ bash test/sleepd.sh || fail "omamobile-sleepd"
 python3 -B -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' bin/omamobile-doubletap || fail "omamobile-doubletap parses"
 python3 -B test/doubletap.py >/dev/null || { python3 -B test/doubletap.py | grep -v '^ok'; fail "omamobile-doubletap"; }
 pass "omamobile-doubletap: double taps and the touchscreen by its capabilities"
+python3 -B -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' bin/omamobile-longpress-menu || fail "omamobile-longpress-menu parses"
+python3 -B test/longpress-menu.py >/dev/null || { python3 -B test/longpress-menu.py | grep -v '^ok'; fail "omamobile-longpress-menu"; }
+pass "omamobile-longpress-menu: long presses, the screen transform and where a press lands"
 python3 -B -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' bin/omamobile-weather || fail "omamobile-weather parses"
 python3 -B test/weather.py 2>/dev/null || fail "omamobile-weather"
 tmp=$(mktemp -d); trap 'rm -rf -- "$tmp" "$fixture"' EXIT
@@ -1487,6 +1514,13 @@ grep -cx 'ExecStart=/usr/bin/omamobile-sleepd' systemd/user/omamobile-sleepd.ser
    $(readlink "$u/graphical-session.target.wants/omamobile-doubletap.service") == ../omamobile-doubletap.service ]] \
   || fail "the double-tap watcher is staged and runs for every user's session"
 grep -cx 'ExecStart=/usr/bin/omamobile-doubletap' systemd/user/omamobile-doubletap.service >/dev/null || fail "the unit runs the double-tap watcher"
+# Long press for the context menu: staged for every session, but off until
+# the owner's toggle file exists (Settings > Accessibility).
+[[ -x $tmp/root/usr/bin/omamobile-longpress-menu && -f $u/omamobile-longpress-menu.service &&
+   $(readlink "$u/graphical-session.target.wants/omamobile-longpress-menu.service") == ../omamobile-longpress-menu.service ]] \
+  || fail "the long-press menu is staged for every user's session"
+grep -cx 'ConditionPathExists=%h/.local/state/omarchy/toggles/omamobile-longpress-menu' systemd/user/omamobile-longpress-menu.service >/dev/null \
+  || fail "the long-press menu runs only once its owner turns it on"
 # The lock screen's weather: a timer for every session, a one-shot service.
 [[ -x $tmp/root/usr/bin/omamobile-weather && -f $u/omamobile-weather.service && -f $u/omamobile-weather.timer &&
    $(readlink "$u/graphical-session.target.wants/omamobile-weather.timer") == ../omamobile-weather.timer ]] \
