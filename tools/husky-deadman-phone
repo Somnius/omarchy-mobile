@@ -515,6 +515,7 @@ gpio5_set() {   # gpio5_set 0|1; returns 1 when the readback disagrees
   kill "$p" 2>/dev/null; wait "$p" 2>/dev/null
   [[ $(gpio5_get) == "$1" ]]
 }
+
 # what modprobe itself reads, not the files: a file in /etc/modprobe.d hides
 # the one with the same name in /usr/lib/modprobe.d. The folders are named to
 # leave out /run/modprobe.d, which is empty after the reset. modprobe runs the

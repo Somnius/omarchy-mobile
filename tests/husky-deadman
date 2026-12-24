@@ -139,6 +139,8 @@ echo "systemctl $*" >> "$HDT_STATE/writes"; exit 0
 EOF
 stub modprobe <<'EOF'
 #!/bin/bash
+# modprobe -c: the configuration charger_blocked() reads, not a load
+[[ ${!#} == -c ]] && { cat /etc/modprobe.d/*.conf 2>/dev/null; exit 0; }
 echo "modprobe $*" >> "$HDT_STATE/writes"
 [[ $1 == max77759 && -e $HDT_STATE/mfd-loads ]] && rm -f "$HDT_STATE/no-mfd"
 exit 0
