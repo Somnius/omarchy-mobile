@@ -3,7 +3,7 @@
 # bin/omamobile-screenrecord against stand-ins for wf-recorder, pactl,
 # hyprctl, slurp, systemd-inhibit and the thermal zones: the arguments per
 # audio mode and area, the null sink's modules and their cleanup, the heat
-# gate and the heat stop (file kept), the screen-off stop, a cancelled
+# gate and the heat stop (file kept), the screen-off stop, a cut-off file, a cancelled
 # pick, the start lock, and the older positional form.
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
@@ -36,10 +36,18 @@ open(os.environ["T"] + "/wf-args", "w").write("\n".join(a) + "\n")
 f = a[a.index("-f") + 1]
 if os.path.exists(os.environ["T"] + "/wf-fail"):
     open(f, "w").write("x"); sys.exit(134)
+if os.path.exists(os.environ["T"] + "/wf-partial"):
+    open(f, "w").write("partial")
 def done(*_):
     open(f, "w").write("video"); sys.exit(0)
 signal.signal(signal.SIGINT, done); signal.signal(signal.SIGTERM, done)
 while True: time.sleep(0.05)
+EOF
+# Reads only what the stand-in recorder finished ("video").
+cat >"$t/bin/ffprobe" <<'EOF'
+#!/bin/bash
+[[ -f $T/probe-rc ]] && exit "$(cat "$T/probe-rc")"
+[[ $(cat "${@: -1}") == video ]] && echo 3.2
 EOF
 cat >"$t/bin/pactl" <<'EOF'
 #!/bin/bash
@@ -165,6 +173,25 @@ pkill -KILL -f "$t/bin/wf-recorder"
 wait_stopped || fail "supervisor notices a crashed recorder"
 [[ -s $t/mods ]] && fail "modules unloaded after a crash"
 pass "a crashed recorder: modules unloaded, state cleared"
+reset
+
+# --- a recorder killed half way leaves a file that can't be read: kept, and not called saved
+touch "$t/wf-partial"
+"$rec" start --audio none
+pkill -KILL -f "$t/bin/wf-recorder"
+wait_note "not finished" || fail "a cut-off file is said to be unfinished"
+grep -q "saved" "$t/notes" && fail "a cut-off file is not called saved"
+compgen -G "$t/videos/*.mp4" >/dev/null || fail "a cut-off file is kept"
+wait_stopped || fail "a cut-off file: supervisor finished"
+rm -f "$t/notes" "$t/videos"/*
+for rc in 124 127 139; do
+  echo $rc >"$t/probe-rc"
+  "$rec" start --audio none; "$rec" stop
+  wait_note "saved" || fail "no answer from ffprobe ($rc) still says saved"
+  rm -f "$t/notes" "$t/videos"/*
+done
+rm -f "$t/wf-partial" "$t/probe-rc"
+pass "a cut-off file is kept and called unfinished"
 reset
 
 # --- stale modules from an earlier crash are swept at start

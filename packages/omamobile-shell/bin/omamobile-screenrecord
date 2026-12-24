@@ -23,7 +23,8 @@
 # systemd-inhibit idle/sleep lock). It stops and keeps the file when the
 # phone reaches HEAT_STOP (if set), when the screen goes off, after MAX_MIN minutes
 # or when free space drops under STOP_FREE_MB, and it cleans up (audio
-# modules, state, notification) however wf-recorder ended.
+# modules, state, notification) however wf-recorder ended. A file the
+# recorder never finished is kept, and said to be cut off.
 #
 # Settings: ~/.config/omamobile/screenrecord.conf, KEY=value lines (read as
 # data, never sourced), or the same names as OMAMOBILE_RECORD_* variables:
@@ -76,6 +77,16 @@ notify_saved() {
   if command -v omarchy-notification-send >/dev/null 2>&1; then
     omarchy-notification-send -t 10000 "$1" "$2" --action "Open" xdg-open --with "$3" >/dev/null 2>&1 || true
   else notify "$1" "$2"; fi
+}
+
+# False when ffprobe (in ffmpeg, whose libraries wf-recorder needs) can't
+# read FILE: a recorder that crashed or was killed never wrote the MP4's
+# index. Without an answer (no ffprobe, 10 s over, ffprobe itself crashed: 124
+# and up) the file counts as good.
+readable() {
+  local rc=0
+  timeout -k 2 10 ffprobe -v error -show_entries format=duration -of csv=p=0 -- "$1" </dev/null >/dev/null 2>&1 || rc=$?
+  (( rc == 0 || rc >= 124 ))
 }
 
 # The hottest of the SoC zones (big/mid/little/gpu, as phone-pacman-cool.sh),
@@ -224,7 +235,10 @@ supervise() {
     time) why="Stopped after $(( max_s / 60 )) minutes. " ;;
     space) why="Stopped: storage is almost full. " ;;
   esac
-  if [[ -s $file ]]; then
+  if [[ -s $file ]] && ! readable "$file"; then
+    echo "$(date +%T) unreadable: $file" >>"$state/log"
+    notify "Screen recording not finished" "${why}The file was cut off and may not play: ${file/#$HOME/\~}"
+  elif [[ -s $file ]]; then
     notify_saved "Screen recording saved" "${why}${file/#$HOME/\~}" "$file"
   else
     notify "Screen recording failed" "${why}$(tail -1 "$state/log" 2>/dev/null || true)"
