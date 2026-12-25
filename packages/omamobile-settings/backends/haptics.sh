@@ -3,10 +3,11 @@
 # Keyboard haptics level for the Settings app's Keyboard haptics page. Prints one line of JSON.
 #   haptics.sh get              {"available":true,"level":"low"}, or {"available":false}
 #   haptics.sh set level LEVEL  {"level":"LEVEL"}
-# The level is the pattern feedbackd plays for key and button presses (motor level of 255 in brackets):
-#   low: one 0.015 tick (3, the lowest) for 15 ms;
-#   medium: 0.07 (17) for 15 ms, then 0 for 40 ms;
-#   high: 0.1 (25) for 15 ms, then the same 40 ms gap.
+# The level is the pattern feedbackd plays for key and button presses. In brackets the motor
+# level of 255 that reaches the driver: feedbackd sets the motor's gain to 75 %.
+#   low: one 0.015 tick (about 2) for 15 ms;
+#   medium: 0.07 (about 13) for 15 ms, then 0 for 40 ms;
+#   high: 0.1 (about 19) for 15 ms, then the same 40 ms gap.
 # The gap levels were tried by feel on a Pixel 8 Pro (2026-11-19); the notes are in
 # https://github.com/omamobile/omamobile/issues/538.
 # Nothing above 0.125 and no pattern longer than 60 ms in total is ever written.
