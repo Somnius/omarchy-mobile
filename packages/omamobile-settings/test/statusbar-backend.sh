@@ -18,7 +18,7 @@ EOT
 chmod +x "$tmp/bin/omarchy-shell"
 cfg=$tmp/home/.config/omarchy/shell.json
 printf '{"version":1,"bar":{"position":"top"},"idle":{"lock":60}}\n' > "$tmp/omarchy/config/omarchy/shell.json"
-run() { HOME=$tmp/home XDG_STATE_HOME=$tmp/state OMARCHY_PATH=$tmp/omarchy PATH="$tmp/bin:/usr/bin" bash "$src/backends/statusbar.sh" "$@" || true; }
+run() { env HOME=$tmp/home XDG_STATE_HOME=$tmp/state OMARCHY_PATH=$tmp/omarchy OMAMOBILE_SHELL_PROFILE=$tmp/profile.json PATH="$tmp/bin:/usr/bin" bash "${B:-$src/backends/statusbar.sh}" "$@" || true; }
 eq() { [[ $1 == "$2" ]] || { echo "FAIL: got $1, want $2" >&2; exit 1; }; }
 all='{"bluetooth":true,"wifi":true,"cell":true,"dnd":true,"unread":true}'
 key() { python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(json.dumps(eval(sys.argv[2]),separators=(",",":")))' "$cfg" "$1"; }
@@ -26,7 +26,7 @@ key() { python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(js
 # nothing written before a choice; the default is icon + percent, everything shown
 eq "$(run get)" "{\"batteryStyle\":\"icon-percent\",\"icons\":$all}"
 [[ ! -e $cfg ]] || { echo "FAIL: get wrote shell.json" >&2; exit 1; }
-# no user shell.json: the first set starts from Omarchy's defaults, then reloads the shell
+# no user shell.json and no phone profile: the first set starts from Omarchy's defaults, then reloads the shell
 : > "$tmp/calls"
 eq "$(run battery horizontal)" "{\"batteryStyle\":\"horizontal\",\"icons\":$all}"
 eq "$(key 'd["idle"]')" '{"lock":60}'
@@ -79,6 +79,25 @@ run battery percent >/dev/null
 grep -q 'καλημέρα' "$tmp/dots/shell.json" || { echo "FAIL: non-ASCII text rewritten" >&2; exit 1; }
 eq "$(key 'd["bar"]["batteryStyle"]')" '"percent"'
 rm -f "$cfg"
+# no user shell.json: the phone's profile comes before Omarchy's defaults; one that does not parse is passed over
+printf '{"version":1,"bar":{"id":"omamobile.bar"},"plugins":[{"id":"omamobile.home"}]}\n' > "$tmp/profile.json"
+run battery percent >/dev/null
+eq "$(key '[d["bar"]["id"],d["plugins"],"idle" in d]')" '["omamobile.bar",[{"id":"omamobile.home"}],false]'
+printf '{"version":1,"bar":{"id":"omamobile.bar","batteryStyle":"icon-percent"}}\n' > "$tmp/profile.json"
+: > "$cfg"; run battery icon-percent >/dev/null  # an empty file is filled even when the value is the default
+eq "$(key 'd["bar"]["id"]')" '"omamobile.bar"'
+rm -f "$cfg"; echo '{' > "$tmp/profile.json"; run battery percent >/dev/null
+eq "$(key 'd["idle"]')" '{"lock":60}'
+rm -f "$tmp/profile.json"
+# somebody else writes between our read and our rename: their change and ours are both kept
+sed 's|^        if raw(path) != seen: raise Changed()|        if attempt < int(os.environ.get("RACES", "0")): o = json.loads(raw(path)); o["other"] = attempt; open(path, "w").write(json.dumps(o))\n&|' "$src/backends/statusbar.sh" > "$tmp/race.sh"
+grep -q RACES "$tmp/race.sh" || { echo "FAIL: the race test did not find its line" >&2; exit 1; }
+printf '{"version":1,"bar":{}}\n' > "$cfg"
+RACES=2 B=$tmp/race.sh run battery horizontal >/dev/null
+eq "$(key '[d["other"],d["bar"]["batteryStyle"]]')" '[1,"horizontal"]'
+eq "$(RACES=9 B=$tmp/race.sh run battery icon)" '{"error":"shell.json keeps changing, try again"}'
+eq "$(key 'd["bar"]["batteryStyle"]')" '"horizontal"'
+[[ -z $(find "$tmp/home/.config/omarchy" -name '.shell.json.*') ]] || { echo "FAIL: a temp file was left" >&2; exit 1; }
 # bad arguments: nothing written
 rm -f "$cfg"
 for args in "" "set" "battery" "battery round" "battery icon x" "icon" "icon bluetooth" "icon alarm off" "icon bluetooth maybe" "icon bluetooth off x" "set battery icon" "get x" "reload x"; do

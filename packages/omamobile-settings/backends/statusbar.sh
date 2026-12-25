@@ -10,8 +10,9 @@
 # bar.statusIcons.<name> (false hides; anything else shows). Without batteryStyle the older bar.showBatteryPercent
 # decides, as in the bar: false is "icon", anything else "icon-percent". The charging bolt has no setting: the bar
 # always shows it while charging.
-# shell.json is read again just before the write so other keys are kept, a missing or empty one starts from Omarchy's
-# defaults (Omarchy never merges), one that does not parse or is not "version": 1 is never written: the shell ignores
+# Other keys of shell.json are kept: the file is compared again right before the rename, and a change somebody else made
+# meanwhile starts the edit over from the new file. A missing or empty one starts from the phone's profile
+# (omamobile-shell, what omamobile-setup-user seeds), or without it Omarchy's defaults (Omarchy never merges), one that does not parse or is not "version": 1 is never written: the shell ignores
 # such a file and leaves it alone too. Written through a unique temp file and a rename, under a flock (shell.json.lock
 # beside it; Omarchy's own writers do not take it). Nothing is written when the value is already there. After a write the running shell
 # is told with `omarchy-shell shell reloadConfig` (5 s at most); if that fails the JSON carries an "error" (the
@@ -19,10 +20,11 @@
 set -euo pipefail
 set +x
 export OMARCHY_PATH=${OMARCHY_PATH:-/usr/share/omarchy}
-exec /usr/bin/python3 -I - "$HOME/.config/omarchy/shell.json" "$OMARCHY_PATH/config/omarchy/shell.json" \
+profile=${OMAMOBILE_SHELL_PROFILE:-/usr/share/omamobile/shell/profile/shell.json}
+exec /usr/bin/python3 -I - "$HOME/.config/omarchy/shell.json" "$profile" "$OMARCHY_PATH/config/omarchy/shell.json" \
   "${XDG_STATE_HOME:-$HOME/.local/state}/omamobile/statusbar-reload-pending" "$@" <<'PY'
 import fcntl, json, os, subprocess, sys, tempfile
-shell_path, defaults_path, pending_path, *args = sys.argv[1:]
+shell_path, profile_path, defaults_path, pending_path, *args = sys.argv[1:]
 STYLES = ["icon", "percent", "icon-percent", "horizontal", "horizontal-percent"]
 ICONS = ["bluetooth", "wifi", "cell", "dnd", "unread"]
 USAGE = "usage: get | reload | battery STYLE | icon NAME on|off"
@@ -36,13 +38,16 @@ elif len(args) == 3 and args[0] == "icon" and args[1] in ICONS and args[2] in ("
 else: fail(USAGE)
 
 class Unreadable(Exception): pass
-def load(path):
-    """None for a missing or empty file; Unreadable for one that does not parse or is not version 1."""
+class Changed(Exception): pass
+def raw(path):
     try:
-        with open(path, "rb") as f: data = f.read(1 << 20)
+        with open(path, "rb") as f: return f.read()
     except FileNotFoundError: return None
     except OSError: raise Unreadable()
-    if not data.strip(): return None
+def load(path): return parse(raw(path))
+def parse(data):
+    """None for a missing or empty file; Unreadable for one that does not parse or is not version 1."""
+    if data is None or not data.strip(): return None
     try: d = json.loads(data)
     except ValueError: raise Unreadable()
     if not isinstance(d, dict) or d.get("version") != 1: raise Unreadable()
@@ -56,7 +61,7 @@ def state(cfg):
     icons = bar.get("statusIcons") if isinstance(bar.get("statusIcons"), dict) else {}
     return {"batteryStyle": style, "icons": {n: icons.get(n) is not False for n in ICONS}}
 
-def save(path, d):
+def save(path, d, seen):
     path = os.path.realpath(path)  # a symlinked shell.json (dotfiles) stays a link
     os.makedirs(os.path.dirname(path), exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".shell.json.", dir=os.path.dirname(path))
@@ -64,6 +69,7 @@ def save(path, d):
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(json.dumps(d, indent=2, ensure_ascii=False) + "\n"); f.flush(); os.fsync(f.fileno())
         if os.path.exists(path): os.chmod(tmp, os.stat(path).st_mode & 0o777)
+        if raw(path) != seen: raise Changed()
         os.replace(tmp, path)
     except BaseException:
         try: os.unlink(tmp)
@@ -94,23 +100,32 @@ with lock:
             except OSError: pass
         else: result["error"] = "the shell did not reload its settings"
         out(result, 3 if "error" in result else 0)
-    if cfg is None:
-        try: cfg = load(defaults_path)
-        except Unreadable: cfg = None
-        if cfg is None: fail("cannot read shell.json")
-    bar = cfg.get("bar") if isinstance(cfg.get("bar"), dict) else {}
-    before = json.dumps(bar, sort_keys=True)
-    if verb == "battery": bar["batteryStyle"] = args[1]
-    else:
-        icons = bar.get("statusIcons") if isinstance(bar.get("statusIcons"), dict) else {}
-        icons[args[1]] = args[2] == "on"
-        bar["statusIcons"] = icons
     pending = os.path.exists(pending_path)
-    if json.dumps(bar, sort_keys=True) != before or not os.path.exists(shell_path):
+    for attempt in range(5):
+        try:
+            seen = raw(shell_path)
+            cfg = parse(seen)
+        except Unreadable: fail("shell.json is not readable")
+        for start in (profile_path, defaults_path):
+            if cfg is not None: break
+            try: cfg = load(start)
+            except Unreadable: pass
+        if cfg is None: fail("cannot read shell.json")
+        bar = cfg.get("bar") if isinstance(cfg.get("bar"), dict) else {}
+        before = json.dumps(bar, sort_keys=True)
+        if verb == "battery": bar["batteryStyle"] = args[1]
+        else:
+            icons = bar.get("statusIcons") if isinstance(bar.get("statusIcons"), dict) else {}
+            icons[args[1]] = args[2] == "on"
+            bar["statusIcons"] = icons
+        if json.dumps(bar, sort_keys=True) == before and (seen or b"").strip(): break
         cfg["bar"] = bar
-        try: save(shell_path, cfg)
-        except (OSError, ValueError): fail("cannot write shell.json")
+        try: save(shell_path, cfg, seen)
+        except Changed: continue
+        except (OSError, ValueError, Unreadable): fail("cannot write shell.json")
         pending = True
+        break
+    else: fail("shell.json keeps changing, try again")
     result = state(cfg)
     if pending:
         # the mark goes down before the reload, so a run killed meanwhile still leaves it for the next change

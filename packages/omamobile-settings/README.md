@@ -54,9 +54,9 @@ bar, so one switch), the mobile signal, Do not disturb and the unread notificati
 `bar.batteryStyle` and `bar.statusIcons.<name>` (`false` hides) in `~/.config/omarchy/shell.json`, which
 omamobile-shell's bar reads (`packages/omamobile-shell/plugins/README.md`). The charging bolt and the call chip have no
 switch: the bar always shows the bolt while charging, and the chip is the way back to a call. The mobile signal switch
-is there on every phone; the icon needs a modem. `backends/statusbar.sh` reads `shell.json` again just before each
-write, keeps the other keys, and writes through a temp file and a rename. It never writes a file that doesn't parse or
-isn't `"version": 1`, and starts a missing one from Omarchy's defaults. Then it runs `omarchy-shell shell reloadConfig`,
+is there on every phone; the icon needs a modem. `backends/statusbar.sh` keeps the other keys of `shell.json`,
+starts over when the file changed while it was at it, and writes through a temp file and a rename. It never writes a file that doesn't parse or
+isn't `"version": 1`, and starts a missing one from the phone's profile (`omamobile-shell`). Then it runs `omarchy-shell shell reloadConfig`,
 so the bar changes without a restart. When that fails the value stays saved, the page says so, and Try again asks the
 shell once more.
 
