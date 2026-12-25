@@ -80,7 +80,8 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual((listed[0]['number'],listed[0]['text'],listed[0]['data']),('+12025550123','',b''.join(pieces).hex()))
         self.assertEqual(self.db.execute('SELECT COUNT(*) FROM parts').fetchone()[0],0)
     def incoming_sms(self, reference, cut=0):
-        data=bytes.fromhex('07912120550521f3000b912120550521f300006290922143650005e8329bfd06')
+        # each message has its own second, as the sender's next one would
+        data=bytes.fromhex(f'07912120550521f3000b912120550521f300006290922143{reference}00005e8329bfd06')
         return struct.pack('<BBHHHBB',2,0,0x0d1e,10+len(data),0,reference,len(data))+data[:len(data)-cut]
     def test_a_failed_sms_acknowledgement_keeps_the_text_and_the_service(self):
         with patch.object(paths,'INBOX',self.root/'inbox'):
