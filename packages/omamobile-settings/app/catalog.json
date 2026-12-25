@@ -27,7 +27,7 @@
       {
         "id": "security",
         "title": "Security & privacy",
-        "detail": "Firewall on or off, who may connect over SSH",
+        "detail": "What protects this phone",
         "icon": "pin",
         "page": "security"
       },
@@ -81,6 +81,18 @@
   },
   "security": {
     "title": "Security & privacy",
+    "rows": [
+      {
+        "id": "firewall",
+        "title": "Firewall & SSH",
+        "detail": "Firewall on or off, who may connect over SSH",
+        "icon": "pin",
+        "page": "firewall"
+      }
+    ]
+  },
+  "firewall": {
+    "title": "Firewall & SSH",
     "rows": []
   }
 }

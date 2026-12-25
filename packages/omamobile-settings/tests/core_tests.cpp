@@ -100,16 +100,22 @@ private slots:
         QCOMPARE(backend.rows().size(), 1);
         QCOMPARE(backend.rows().first().toMap()["id"].toString(), QString("battery"));
     }
-    void securityPageGoesBackToRoot() {
+    void firewallPageIsUnderSecurity() {
         Backend backend;
         backend.setBackendDir(stubs("off"));
         QVERIFY(backend.navigate("security"));
+        QStringList pages;
+        for (const auto &row : backend.rows()) pages << row.toMap()["page"].toString();
+        QVERIFY(pages.contains("firewall"));
+        QVERIFY(backend.navigate("firewall"));
+        QCOMPARE(backend.page(), QString("firewall"));
+        backend.back();
         QCOMPARE(backend.page(), QString("security"));
         backend.back();
         QCOMPARE(backend.page(), QString("root"));
         backend.search("firewall");
         QCOMPARE(backend.rows().size(), 1);
-        QCOMPARE(backend.rows().first().toMap()["id"].toString(), QString("security"));
+        QCOMPARE(backend.rows().first().toMap()["id"].toString(), QString("firewall"));
     }
     void runnerTakesTheFirewallSwitch() {
         ActionRunner runner;

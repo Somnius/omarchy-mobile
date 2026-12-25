@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
-# Firewall & SSH for the Settings app's Security & privacy page. Prints one line of JSON.
+# The Settings app's Firewall & SSH page. Prints one line of JSON.
 #   security.sh get
 #     {"firewall":"on|off|not installed","ssh_active":"active","ssh_enabled":"enabled",
 #      "ssh_allowed":["USB","Wi-Fi from 10.0.0.0/24"],"usb_ssh_rule":true,"hotspot":false,"can_enable":true,"why":""}
