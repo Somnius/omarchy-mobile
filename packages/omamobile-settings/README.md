@@ -24,7 +24,10 @@ hidden (the catalog row's `"requires": "charge"`: Settings runs
 `backends/charge.sh get` at start and shows the row only on
 `{"available":true}`), and the backend and the helper write nothing. The row
 appears only if the charger was there when Settings started: a charger that
-shows up later needs Settings to be started again. The page
+shows up later needs Settings to be started again. With a limit on, the
+page says that it isn't checked while the phone sleeps: `max77759-charger` compares
+the thresholds in work that only runs awake, so a phone asleep on the cable can
+charge past them. The page
 runs `backends/charge.sh`, which starts `omamobile-charge-limit@N.service`; the
 polkit rule `50-omamobile-charge-limit.rules` lets the active local user start
 those eleven instances only (50 to 100 in steps of 5). The service runs `libexec/charge-limit` as root,

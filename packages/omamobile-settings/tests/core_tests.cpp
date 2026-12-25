@@ -179,7 +179,7 @@ private slots:
             QCOMPARE(page->property("limit").toInt(), 90);
             QVERIFY(page->property("limiting").toBool());
             QCOMPARE(page->property("chosen").toInt(), 90);
-            QCOMPARE(page->property("status").toString(), QString("Charging stops at 90\u00a0% and starts again at 85\u00a0%."));
+            QCOMPARE(page->property("status").toString(), QString("Charging stops at 90\u00a0% and starts again at 85\u00a0%. The limit isn't checked while the phone sleeps, so the phone can charge past it then."));
         } else {
             QVERIFY(!page->property("available").toBool());
             QCOMPARE(page->property("status").toString(), QString("Settings cannot set a charge limit on this phone."));
@@ -188,7 +188,7 @@ private slots:
         QVERIFY(page->property("available").toBool());
         QCOMPARE(page->property("limit").toInt(), 85);
         QCOMPARE(page->property("chosen").toInt(), 85);
-        QCOMPARE(page->property("status").toString(), QString("Charging stops at 85\u00a0% and starts again at 80\u00a0%."));
+        QCOMPARE(page->property("status").toString(), QString("Charging stops at 85\u00a0% and starts again at 80\u00a0%. The limit isn't checked while the phone sleeps, so the phone can charge past it then."));
         // 100 is no limit: the switch reads off, and the slider keeps the last limit
         QMetaObject::invokeMethod(page.get(), "apply", QVariant(QVariantMap{{"available", true}, {"limit", 100}}));
         QVERIFY(!page->property("limiting").toBool());
