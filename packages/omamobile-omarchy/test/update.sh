@@ -433,6 +433,9 @@ for _ in $(seq 100); do grep -c "^pacman -Syu" "$calls" >/dev/null && break; sle
 ok "a run holds the lock" '! flock -n "$run/run.lock" true'
 kill -9 "$(<"$run/pid")"; sleep 0.3
 ok "a killed run: the lock is free" 'flock -n "$run/run.lock" true'
+# In a container whose PID 1 reaps nothing the killed run stays a zombie, which
+# still counts as a live pid; systemd reaps it on a phone
+echo done >"$run/state"
 rm -f "$t/hold"
 for _ in $(seq 100); do pgrep -f "$run/auth" >/dev/null || break; sleep 0.1; done
 
