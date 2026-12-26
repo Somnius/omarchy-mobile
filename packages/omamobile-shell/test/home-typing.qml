@@ -39,5 +39,24 @@ Item {
     function createWidgetNow(text) { created = text }
   }
   function back() { sheets.back() }
+  readonly property bool unsaved: sheets.settingsUnsaved
+
+  // A second settings sheet, from the component the open one is made of.
+  property Item spare: null
+  property bool spareGone: false
+  function loaderIn(item) {
+    for (var i = 0; i < item.children.length; i++) {
+      var c = item.children[i]
+      var hit = c.sourceComponent ? c : loaderIn(c)
+      if (hit) return hit
+    }
+    return null
+  }
+  function makeSpare() {
+    spareGone = false
+    spare = loaderIn(sheets).sourceComponent.createObject(sheets, { visible: false })
+    spare.Component.destruction.connect(function() { root.spareGone = true })
+  }
+  function destroySpare() { spare.destroy() }
   Home.HomeSheets { id: sheets; anchors.fill: parent; home: home }
 }

@@ -33,9 +33,10 @@ Item {
   // keeps this up to date), and whether leaving has been asked about.
   property bool settingsUnsaved: false
   property bool confirmDiscard: false
-  // The settings sheet's own count of them, run again before asking: a field
-  // left behind can lose its composing word without the sheet hearing of it.
-  property var unsavedCheck: null
+  // The settings sheet, to count them again before asking: a field left
+  // behind can lose its composing word without the sheet hearing of it. The
+  // item, not its function: it turns null when the item is destroyed.
+  property Item unsavedSource: null
   // Whether the widget being approved is on a page already (the approval
   // sheet keeps this up to date): where its "Not now", and Back, lead.
   property bool approvePlaced: false
@@ -49,14 +50,14 @@ Item {
     if (home && typeof home.flash === "function") home.flash("Unsaved changes: save or discard them")
   }
   function requestClose() {
-    if (unsavedCheck) unsavedCheck()
+    if (unsavedSource) unsavedSource.noteUnsaved()
     if (which === "settings" && settingsUnsaved) askDiscard()
     else close()
   }
   // One level of Back (HomeModel.sheetBack).
   function back() {
     if (!home || which === "") return false
-    if (unsavedCheck) unsavedCheck()
+    if (unsavedSource) unsavedSource.noteUnsaved()
     var to = HomeModel.sheetBack(which, settingsUnsaved, approvePlaced)
     if (to === "ask") askDiscard()
     else home.sheet = to
@@ -1207,8 +1208,14 @@ Item {
           sheets.takeComposing(form, p)
           sheets.settingsUnsaved = HomeModel.settingsChanged(p, config)
         }
-        Component.onCompleted: sheets.unsavedCheck = noteUnsaved
-        Component.onDestruction: { sheets.unsavedCheck = null; sheets.settingsUnsaved = false }
+        Component.onCompleted: sheets.unsavedSource = settingsFlick
+        // Only its own: never the check or the edits of another settings sheet.
+        Component.onDestruction: {
+          if (sheets.unsavedSource === settingsFlick) {
+            sheets.unsavedSource = null
+            sheets.settingsUnsaved = false
+          }
+        }
         function put(key, value) { var p = Object.assign({}, patch); p[key] = value; patch = p }
         function value(key) { return patch[key] !== undefined ? patch[key] : config[key] }
         property string failure: ""

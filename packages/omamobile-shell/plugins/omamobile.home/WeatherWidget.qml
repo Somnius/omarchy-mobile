@@ -184,7 +184,8 @@ Item {
         width: Math.min(Math.ceil(headlineSize.advanceWidth) + 1, row.textWidth)
         wrapMode: widget.forecast ? Text.NoWrap : Text.Wrap
         maximumLineCount: widget.forecast ? 1 : widget.linesIn(widget.height, font.pixelSize)
-        elide: Text.ElideRight
+        // A font can come out a little wider than worked out above.
+        elide: widget.forecast ? Text.ElideNone : Text.ElideRight
       }
       Text {
         id: detail

@@ -32,6 +32,8 @@ Item {
     return null
   }
 
+  Text { id: fullLength; visible: false; textFormat: Text.PlainText }
+
   // Every text on show below `item`.
   function texts(item) {
     var out = []
@@ -86,6 +88,14 @@ Item {
       if (forecast) {
         compare(shown[1].text, "-12°C")
         verify(!shown[1].truncated, "the whole temperature shows")
+        // As long as the same text with all the room it wants, and inside.
+        fullLength.font = shown[1].font
+        fullLength.text = shown[1].text
+        var right = shown[1].mapToItem(widget, 0, 0).x + shown[1].paintedWidth
+        var size = " px in " + row.w + "x" + row.h
+        verify(Math.abs(shown[1].paintedWidth - fullLength.paintedWidth) < 0.5,
+               "temperature painted " + shown[1].paintedWidth + " of " + fullLength.paintedWidth + size)
+        verify(right <= row.w, "temperature ends at " + right + size)
         // The line with the reading's age is dropped only when there is no room.
         if (row.h > 100 || row.px <= 14) compare(shown.length, 3)
       } else if (row.failure) compare(shown[1].text, row.failure + ". Tap to name a place.")
@@ -93,6 +103,30 @@ Item {
         var image = grabImage(widget.parent)
         image.save(root.shots + "/" + row.tag.replace(/[ ,]+/g, "-") + ".png")
       }
+    }
+
+    // However narrow the widget, dots never stand in for a part of the
+    // temperature; a message still ends in them.
+    function test_temperatureIsNeverCut() {
+      Style.font.body = 14
+      Style.font.displayLarge = 33
+      widget.height = 142
+      root.config = { enabled: true, useLocation: false, place: "Example Town", latitude: 10.5, longitude: 20.5, units: "celsius" }
+      var cut = []
+      for (var w = 50; w <= 240; w += 2) {
+        widget.width = w
+        wait(5)
+        var temperature = root.texts(widget)[1]
+        compare(temperature.text, "-12°C")
+        if (temperature.truncated) cut.push(w)
+      }
+      compare(cut.join(" "), "", "widths where the temperature is cut")
+      root.config = { enabled: true, useLocation: true, place: "", latitude: null, longitude: null }
+      root.geo.failure = "No position found"
+      widget.width = 120
+      widget.height = 60
+      wait(30)
+      verify(root.texts(widget)[1].truncated, "a message without room ends in dots")
     }
 
     // With no room for two lines the temperature takes the height, by the

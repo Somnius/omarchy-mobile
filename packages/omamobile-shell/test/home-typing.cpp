@@ -239,6 +239,38 @@ int main(int argc, char **argv) {
     check(qPrintable(QString("%1 doesn't ask about a word dropped in a field left behind").arg(way.name)), left(), "still open");
   }
 
+  // A settings sheet destroyed late, after another was opened, leaves that
+  // one's count alone. The Loader destroys the old one first, so the test
+  // makes the late one itself.
+  open("settings", "command", R"({"title":"111","text":"222"})");
+  QMetaObject::invokeMethod(view->rootObject(), "makeSpare");
+  open("settings", "command", R"({"title":"111","text":"222"})");
+  QMetaObject::invokeMethod(view->rootObject(), "destroySpare");
+  QTest::qWait(50);
+  if (!view->rootObject()->property("spareGone").toBool()) qFatal("the spare sheet was not made and destroyed");
+  f = field("111");
+  compose(f, "one");
+  field("222")->forceActiveFocus();
+  QInputMethodEvent dropped;
+  QCoreApplication::sendEvent(f, &dropped);
+  QMetaObject::invokeMethod(view->rootObject(), "back");
+  QTest::qWait(20);
+  check("a settings sheet destroyed late leaves the open one's count alone", home()->property("sheet").toString().isEmpty(), "still open");
+
+  // The same with an edit that is kept: it stays unsaved, and Back asks.
+  open("settings", "command", R"({"title":"111","text":"222"})");
+  QMetaObject::invokeMethod(view->rootObject(), "makeSpare");
+  open("settings", "command", R"({"title":"111","text":"222"})");
+  commit(field("111"), "one");
+  if (!view->rootObject()->property("unsaved").toBool()) qFatal("the edit was not taken");
+  QMetaObject::invokeMethod(view->rootObject(), "destroySpare");
+  QTest::qWait(50);
+  if (!view->rootObject()->property("spareGone").toBool()) qFatal("the spare sheet was not made and destroyed");
+  check("a settings sheet destroyed late leaves the open one's edit unsaved", view->rootObject()->property("unsaved").toBool(), "counted as saved");
+  QMetaObject::invokeMethod(view->rootObject(), "back");
+  QTest::qWait(20);
+  check("Back still asks about that edit", home()->property("sheet").toString() == "settings" && shows("Discard changes"), "not asked");
+
   open("create", "clock", "{}");
   f = field("");
   compose(f, "Tides");
