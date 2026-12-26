@@ -228,6 +228,15 @@ int main(int argc, char **argv) {
     way.leave();
     QTest::qWait(20);
     check(qPrintable(QString("%1 doesn't ask about a word taken back").arg(way.name)), left(), "still open");
+    // The keyboard drops the word once another field has the focus.
+    open("settings", "command", R"({"title":"111","text":"222"})");
+    f = field("111");
+    compose(f, "one");
+    field("222")->forceActiveFocus();
+    QCoreApplication::sendEvent(f, &none);
+    way.leave();
+    QTest::qWait(20);
+    check(qPrintable(QString("%1 doesn't ask about a word dropped in a field left behind").arg(way.name)), left(), "still open");
   }
 
   open("create", "clock", "{}");

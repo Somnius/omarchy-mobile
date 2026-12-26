@@ -158,10 +158,16 @@ Item {
       id: words
       anchors.verticalCenter: parent.verticalCenter
       spacing: Style.spacing.xxs
+      // Whether the line under the temperature fits, with the temperature at
+      // least as large as that line; and the height the temperature gets.
+      readonly property bool both: detail.implicitHeight * 2 + spacing <= widget.height
+      readonly property real headlineHeight: both ? widget.height - detail.implicitHeight - spacing : widget.height
 
       // The first line's width unwrapped: a wrapped Text's own implicitWidth
       // follows its width.
       TextMetrics { id: headlineSize; font: headline.font; text: headline.text }
+      // The same at the temperature's full size.
+      TextMetrics { id: largeSize; font.family: Style.font.family; font.pixelSize: Style.font.displayLarge; text: headline.text }
       Text {
         id: headline
         textFormat: Text.PlainText
@@ -170,9 +176,11 @@ Item {
             : !widget.coords ? "Finding your location…" : "…")
         color: widget.fg
         font.family: Style.font.family
-        // The temperature gives way to the line under it, down to its size.
-        font.pixelSize: !widget.forecast ? Style.font.body : Math.min(Style.font.displayLarge,
-          Math.max(Style.font.body, Math.floor((widget.height - detail.implicitHeight - words.spacing) / 1.4)))
+        // The temperature is as large as its height (by the font's line height,
+        // detail's) and its width allow: cut short it would be another number.
+        font.pixelSize: !widget.forecast ? Style.font.body : Math.max(1, Math.min(Style.font.displayLarge,
+          Math.floor(words.headlineHeight * Style.font.body / detail.implicitHeight),
+          Math.floor(Style.font.displayLarge * (row.textWidth - 2) / largeSize.advanceWidth)))
         width: Math.min(Math.ceil(headlineSize.advanceWidth) + 1, row.textWidth)
         wrapMode: widget.forecast ? Text.NoWrap : Text.Wrap
         maximumLineCount: widget.forecast ? 1 : widget.linesIn(widget.height, font.pixelSize)
@@ -181,7 +189,7 @@ Item {
       Text {
         id: detail
         textFormat: Text.PlainText
-        visible: !!widget.forecast && headline.implicitHeight + words.spacing + implicitHeight <= widget.height
+        visible: !!widget.forecast && words.both
         text: widget.forecast ? [widget.age, widget.here ? "Your location" : widget.config.place, widget.look.text,
           widget.forecast.high !== null ? "↑" + widget.forecast.high + "° ↓" + widget.forecast.low + "°" : ""]
           .filter(function(s) { return !!s }).join(" · ") : ""

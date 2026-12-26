@@ -85,6 +85,7 @@ Item {
       })
       if (forecast) {
         compare(shown[1].text, "-12°C")
+        verify(!shown[1].truncated, "the whole temperature shows")
         // The line with the reading's age is dropped only when there is no room.
         if (row.h > 100 || row.px <= 14) compare(shown.length, 3)
       } else if (row.failure) compare(shown[1].text, row.failure + ". Tap to name a place.")
@@ -92,6 +93,28 @@ Item {
         var image = grabImage(widget.parent)
         image.save(root.shots + "/" + row.tag.replace(/[ ,]+/g, "-") + ".png")
       }
+    }
+
+    // With no room for two lines the temperature takes the height, by the
+    // font's own line height, whatever font there is.
+    function test_temperatureAlone() {
+      Style.font.body = 28
+      Style.font.displayLarge = 65
+      root.config = { enabled: true, useLocation: false, place: "Example Town", latitude: 10.5, longitude: 20.5, units: "celsius" }
+      widget.width = 468
+      widget.height = 296
+      wait(30)
+      var line = root.texts(widget)[2].implicitHeight
+      widget.height = Math.ceil(line * 2) + Style.spacing.xxs
+      wait(30)
+      compare(root.texts(widget).length, 3, "two lines just fit")
+      widget.height = Math.round(line * 1.6)
+      wait(30)
+      var shown = root.texts(widget)
+      compare(shown.length, 2, "one line alone")
+      compare(shown[1].text, "-12°C")
+      verify(shown[1].paintedHeight >= widget.height * 0.8 && shown[1].paintedHeight <= widget.height + 1,
+             shown[1].paintedHeight + " of " + widget.height)
     }
   }
 }

@@ -33,6 +33,9 @@ Item {
   // keeps this up to date), and whether leaving has been asked about.
   property bool settingsUnsaved: false
   property bool confirmDiscard: false
+  // The settings sheet's own count of them, run again before asking: a field
+  // left behind can lose its composing word without the sheet hearing of it.
+  property var unsavedCheck: null
   // Whether the widget being approved is on a page already (the approval
   // sheet keeps this up to date): where its "Not now", and Back, lead.
   property bool approvePlaced: false
@@ -46,12 +49,14 @@ Item {
     if (home && typeof home.flash === "function") home.flash("Unsaved changes: save or discard them")
   }
   function requestClose() {
+    if (unsavedCheck) unsavedCheck()
     if (which === "settings" && settingsUnsaved) askDiscard()
     else close()
   }
   // One level of Back (HomeModel.sheetBack).
   function back() {
     if (!home || which === "") return false
+    if (unsavedCheck) unsavedCheck()
     var to = HomeModel.sheetBack(which, settingsUnsaved, approvePlaced)
     if (to === "ask") askDiscard()
     else home.sheet = to
@@ -1202,7 +1207,8 @@ Item {
           sheets.takeComposing(form, p)
           sheets.settingsUnsaved = HomeModel.settingsChanged(p, config)
         }
-        Component.onDestruction: sheets.settingsUnsaved = false
+        Component.onCompleted: sheets.unsavedCheck = noteUnsaved
+        Component.onDestruction: { sheets.unsavedCheck = null; sheets.settingsUnsaved = false }
         function put(key, value) { var p = Object.assign({}, patch); p[key] = value; patch = p }
         function value(key) { return patch[key] !== undefined ? patch[key] : config[key] }
         property string failure: ""
