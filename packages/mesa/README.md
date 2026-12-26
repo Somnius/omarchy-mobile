@@ -19,6 +19,7 @@ driver bails out on an unknown model, and PanVK returns
 | `0005-*` | Upstream G715 model entry, variant 4; the model entry alone is insufficient |
 | `0006-*` | Upstream CSF NOP payload/type prerequisite |
 | `0007-*` through `0010-*` | Upstream architecture 11 XML, shared build, Gallium and PanVK support |
+| `0011-*` | Upstream follow-up to 0008: the architecture 11 cases missing from the image modifier and command stream dump switches |
 | `UPSTREAM.md` | Merge request text for upstream Mesa |
 | `.SRCINFO` | `makepkg --printsrcinfo` output |
 
@@ -32,8 +33,8 @@ driver bails out on an unknown model, and PanVK returns
   - The `device-select` and `anti-lag` layers.
 - Only three split packages: `mesa`, `vulkan-panfrost` and
   `vulkan-mesa-implicit-layers` (which `vulkan-panfrost` depends on).
-- `pkgrel=1.5`. makepkg only accepts `integer[.integer]`, so the Omamobile
-  marker is in Mesa's version string instead: `26.2.4-arch1.1.4.omamobile4`.
+- `pkgrel=1.6`. makepkg only accepts `integer[.integer]`, so the Omamobile
+  marker is in Mesa's version string instead: `26.2.4-arch1.1.6.omamobile6`.
   That string shows up in `GL_VERSION` and in the `libgallium-*.so` file name.
 
 The other ALARM split packages (`vulkan-swrast`, `opencl-mesa` and so on)
@@ -65,6 +66,11 @@ The G710 and G78 build paths remain enabled. Their earlier hardware
 results are unchanged; this combined package has not been retested on
 those devices. The maintainer will check the G710 before publication.
 
+0011 was added on 2026-12-27. All eleven patches apply with zero fuzz and
+the three packages build. In the 1.4 build the missing case ended in the
+v12 handler, whose output matched v11's in a desk comparison, so no
+visible change is expected. It has not run on a phone yet.
+
 Vulkan on the G715 is **off by default** upstream unless
 `PAN_I_WANT_A_BROKEN_VULKAN_DRIVER` is set. Building PanVK's v11 path does
 not establish working Vulkan or conformance; do not enable that override
@@ -81,6 +87,7 @@ as a package default.
 | 0008, shared build | [9ff413aa](https://gitlab.freedesktop.org/mesa/mesa/-/commit/9ff413aa28e7d91b8b88a97adf439f252df72496) | 41803 |
 | 0009, Gallium | [958205d6](https://gitlab.freedesktop.org/mesa/mesa/-/commit/958205d63ec535eb0ab48aaaea98a193f44389d3) | 41803 |
 | 0010, PanVK | [c66177bd](https://gitlab.freedesktop.org/mesa/mesa/-/commit/c66177bdc90e06aa336357da2e4de0aec6d127d6) | 41803 |
+| 0011, v11 switch cases | [c9c207bf](https://gitlab.freedesktop.org/mesa/mesa/-/commit/c9c207bfd3d389ad74d7ce723d244983c8b5fd0c) | [44659](https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/44659) |
 
 Patch 0005 combines Erik Faye-Lund's G715 model and Marc Alcala Prieto's
 rate fix, retaining their upstream review metadata separately. It omits
@@ -99,9 +106,9 @@ sudo pacman -S --needed base-devel
 gpg --recv-keys 57551DE15B968F6341C248F68D8E31AFC32428A6   # Eric Engestrom, signed 26.2.4
 cd packages/mesa
 makepkg -s                       # pulls the makedepends listed in the PKGBUILD
-sudo pacman -U mesa-1:26.2.4-1.5-aarch64.pkg.tar.zst \
-  vulkan-panfrost-1:26.2.4-1.5-aarch64.pkg.tar.zst \
-  vulkan-mesa-implicit-layers-1:26.2.4-1.5-aarch64.pkg.tar.zst
+sudo pacman -U mesa-1:26.2.4-1.6-aarch64.pkg.tar.zst \
+  vulkan-panfrost-1:26.2.4-1.6-aarch64.pkg.tar.zst \
+  vulkan-mesa-implicit-layers-1:26.2.4-1.6-aarch64.pkg.tar.zst
 ```
 
 Until Panthor exposes `/dev/dri/renderD128`, nothing changes visibly:
