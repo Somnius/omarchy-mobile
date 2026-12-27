@@ -61,8 +61,8 @@ reported the screen off, but the CRTC never turned off. See
   input method and activates it again, each with its `done`. Without a touch
   it stays an ordinary commit, so an app can't bring the keyboard back on
   its own. Chromium 159, Qt 6 and foot don't send the repeated `enable`, so
-  a hidden keyboard still stays hidden there. An input method with a composition open (fcitx5) sees that
-  deactivation too; not tested.
+  a hidden keyboard still stays hidden there. fcitx5 drops the word being
+  composed at that deactivation, so a tap in the field loses it (Status).
 - `pkgrel=3.4`: the higher of Omarchy's (0.57.0-2) and Arch Linux ARM's
   (`extra/hyprland` 0.57.0-3, a rebuild for aquamarine 0.16.0 and
   hyprgraphics 0.6.0) release, plus `.1`, so it sorts above both; `.2` for
@@ -96,8 +96,11 @@ Omarchy dropped the patch, so it is gone here too.
 
 ## Status
 
-**0.57.0-3.8: 3.7 with 0004 (the keyboard on a second tap). Not built with
-this PKGBUILD for aarch64 and not run on a phone yet.** Checked on
+**0.57.0-3.8: 3.7 with 0004 (the keyboard on a second tap).** Built for
+aarch64 and run on a Pixel 7a by @flyboy-byte (reported
+2026-12-26) with `tools/osk-tap-test`: a tap brought squeekboard back 3 of 3 times, 0 of 3
+with 3.7, and it doesn't blink at a tap while it is up. Tokalot, a
+third-party keyboard, does. Checked on
 2026-12-26 in an x86_64 Arch VM (virtio-gpu 720x1440, software rendering,
 squeekboard 1.43.1-6, GTK 4.24.2, taps from a uinput touchscreen,
 `Visible` read over D-Bus), with Hyprland built there from this package's
@@ -113,8 +116,14 @@ sources and patches:
 
 Two taps on the field while the keyboard is up change `Visible` in neither.
 The same with #786's three patches on top and `OMAMOBILE_IME_ON_TOUCH=1`.
-`tools/osk-tap-test` runs the main cases on a phone. Not tested: fcitx5,
-Tactus.
+`tools/osk-tap-test` runs the main cases on a phone.
+
+**fcitx5 loses the word being composed.** Same VM, 2026-12-27, fcitx5
+5.1.25 with pinyin and hangul, a tap in the field in the middle of a word,
+in the same three GTK fields: the word is whole 0 of 18 times with 0004 and
+18 of 18 without it. Text already committed stays.
+
+Not tested: Stevia, Tactus.
 
 **0.57.0-3.7: 3.5 rebuilt against hyprgraphics 0.8.0 (2026-12-07), no
 source change.** Built in an Arch Linux ARM container (qemu aarch64) on a
