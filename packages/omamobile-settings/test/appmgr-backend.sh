@@ -104,9 +104,19 @@ if [[ $1 == --user ]]; then
   esac
   exit 0
 fi
-[[ $1 == --no-ask-password && $2 == start && $3 == -- ]] || { echo "unexpected systemctl ${args[*]}" >&2; exit 1; }
-echo "$4" >> "$PAC/started"
-[[ $4 =~ ^omamobile-app-remove@(.*)\.service$ ]] || exit 1
+# no --no-ask-password: polkit may ask for the PIN
+if [[ $1 == show ]]; then  # the unit's state after a timeout: "activating" once per line in $PAC/late, then the helper has run
+  [[ $2 == -P && $3 == ActiveState && $4 == -- ]] || exit 1
+  [[ -s $PAC/late ]] || { echo inactive; exit 0; }
+  sed -i 1d "$PAC/late"; echo activating
+  [[ -s $PAC/late ]] && exit 0
+  set -- start -- "$5"; exec >/dev/null; rm -f "$PAC/pin"
+fi
+[[ $# -eq 3 && $1 == start && $2 == -- ]] || { echo "unexpected systemctl ${args[*]}" >&2; exit 1; }
+# $PAC/pin: what systemctl says when the PIN prompt does not end in a yes (the unit then never runs)
+[[ -f $PAC/pin ]] && { echo "$3" >> "$PAC/asked"; cat "$PAC/pin" >&2; exit 1; }
+echo "$3" >> "$PAC/started"
+[[ $3 =~ ^omamobile-app-remove@(.*)\.service$ ]] || exit 1
 inst=$(systemd-escape --unescape -- "${BASH_REMATCH[1]}")
 OMAMOBILE_APPMGR_ROOT=$ROOT OMAMOBILE_APPMGR_GUARD=$LIBDIR/app-guard OMAMOBILE_APPMGR_PROTECTED=$PROT OMAMOBILE_APPMGR_LOCK=$LOCK \
   "$LIBDIR/app-remove" "$inst"
@@ -211,6 +221,28 @@ grep -qE '6825102d|7777aaaa|8888bbbb' "$P/stopped" && fail "stopped another app'
 has "$(run remove org.test.Toy 0000000000000000)" 'changed since you confirmed'
 [[ ! -e $P/started ]] || fail "a unit started on a stale hash"
 has "$(run remove needed 0000000000000000)" 'Other packages need'
+# the PIN refused, cancelled or never typed: nothing runs, nothing is removed, and the page can say why
+# An answer left by an earlier request with the same list is never taken for this one's.
+mkdir -p "$R/run/omamobile-settings"; stale="$R/run/omamobile-settings/app-remove.$hash"
+printf '{"pkg":"toy-pkg","hash":"%s","ok":false,"why":"stale"}\n' "$hash" > "$stale"; chmod 0555 "${stale%/*}"   # root's on the phone
+for m in 'Failed to start x.service: Access denied' 'Failed to start x.service: Interactive authentication required.' \
+  'Failed to start x.service: Connection timed out' 'Failed to start x.service: Method call timed out'; do
+  echo "$m" > "$P/pin"; has "$(run remove org.test.Toy "$hash")" '"error":"The PIN was not entered, so nothing was removed."'
+done
+((EUID == 0)) || [[ -e $stale ]] || fail "the stale answer went away: the check for it was not tested"
+chmod 0755 "${stale%/*}"; rm -f "$stale"
+# (the timeouts looked at the unit's state before they said so)
+[[ $(wc -l < "$P/asked") == 4 ]] || fail "the prompt was not reached every time"
+# any other failure is not blamed on the PIN
+echo 'Failed to start x.service: Unit x.service not found.' > "$P/pin"; has "$(run remove org.test.Toy "$hash")" 'the uninstall did not run'
+rm -f "$P/pin"
+[[ ! -e $P/started && ! -e $P/dropped ]] || fail "something ran without the PIN"
+grep -q '^toy-pkg|' "$P/db" || fail "removed without the PIN"
+# a PIN typed right at the limit: systemctl timed out, the unit ran after all, and that is what the page hears
+cp "$P/db" "$P/db.keep"; echo 'Failed to start x.service: Connection timed out' > "$P/pin"; printf '1\n2\n' > "$P/late"
+has "$(run remove org.test.Toy "$hash")" '"ok":true'
+! grep -q '^toy-pkg|' "$P/db" || fail "late PIN: still there"
+mv "$P/db.keep" "$P/db"; rm -f "$P/pin" "$P/started" "$P/dropped"; rm -rf "${R:?}/run" "${R:?}/var"
 out=$(run remove org.test.Toy "$hash"); has "$out" '"ok":true'; has "$out" 'sudo pacman -S toy-pkg'
 [[ $(cat "$P/dropped") == "libtoy toy-pkg" ]] || fail "dropped: $(cat "$P/dropped")"
 [[ $(cat "$P/started") == "omamobile-app-remove@toy\x2dpkg:$hash.service" ]] || fail "unit: $(cat "$P/started")"
@@ -241,18 +273,56 @@ lh=$(PATH="$tmp/bin:/usr/bin:/bin" OMAMOBILE_APPMGR_PROTECTED=$PROT OMAMOBILE_AP
 [[ $(helper "leave-pkg:$lh") == refused ]] || fail "helper said removed with leftdep still installed"
 has "$(cat "$R/run/omamobile-settings/app-remove.$lh")" 'still installed after removal: leftdep'
 
+# the app itself is gone but a dependency stayed: uninstalled, with a warning, not "was not uninstalled"
+printf 'leave-pkg|1.0-1|Explicitly installed|None|None\n' >> "$P/db"; sed -i '/^leftdep|/d' "$P/db"
+printf 'leftdep|1.0-1|Installed as a dependency for another package|leave-pkg|None\n' >> "$P/db"
+entry "$S/applications/leave.desktop" $'Name=Leave\nExec=leave'; echo "$S/applications/leave.desktop leave-pkg" >> "$P/owners"
+out=$(run remove leave "$lh"); has "$out" '"ok":true'; has "$out" '"warning":"still installed after removal: leftdep"'
+
 # web app and own launcher: Omarchy's webapp remove, a plain delete
 has "$(run state WebThing)" '"kind":"webapp"'
 has "$(run remove WebThing 0)" '"ok":true'; [[ $(cat "$P/webapp") == WebThing ]] || fail webapp
 has "$(run remove Mine 0)" '"ok":true'; [[ ! -e $H/.local/share/applications/Mine.desktop ]] || fail mine
 
+# the polkit rule: the PIN (AUTH_ADMIN, so every time) and only start of the remove units, asked by a local and active
+# session; and the backend starts the unit so that polkit can ask. Prints what is wrong, nothing when all is right.
+pin_faults() {  # rule backend
+  grep -qx '    return polkit\.Result\.AUTH_ADMIN;' "$1" || echo "the rule does not ask for the PIN every time"
+  [[ $(grep -c 'polkit\.Result\.' "$1") == 1 ]] || echo "the rule has a second answer"
+  grep -q '^ *if (action\.id == "org\.freedesktop\.systemd1\.manage-units" &&$' "$1" || echo "rule: action id"
+  grep -q '^ *subject\.local && subject\.active &&$' "$1" || echo "rule: local and active"
+  grep -qF '/^omamobile-app-remove@([a-z0-9_.]|\\x(2d|2b|2e|40))+:[0-9a-f]{16}\.service$/.test(action.lookup("unit")) &&' "$1" || echo "rule: unit"
+  grep -q '^ *action\.lookup("verb") == "start") {$' "$1" || echo "rule: verb"
+  grep -qF 'timeout -k 5 350 systemctl start -- "$unit"' "$2" || echo "backend: the unit is not started so that polkit can ask"
+}
+rule=$src/vendor/polkit/50-omamobile-app-remove.rules back=$src/backends/appmgr.sh
+out=$(pin_faults "$rule" "$back"); [[ -z $out ]] || fail "$out"
+# each condition taken out in turn must be noticed
+mutant() {  # file sed-script
+  local r=$rule b=$back
+  sed "$2" "$1" > "$tmp/pin-mutant"; cmp -s "$1" "$tmp/pin-mutant" && fail "mutation not applied: $2"
+  if [[ $1 == "$rule" ]]; then r=$tmp/pin-mutant; else b=$tmp/pin-mutant; fi
+  [[ -n $(pin_faults "$r" "$b") ]] || fail "mutation not caught: $2"
+}
+mutant "$rule" 's/Result\.AUTH_ADMIN;/Result.YES;/'
+mutant "$rule" 's/Result\.AUTH_ADMIN;/Result.AUTH_ADMIN_KEEP;/'
+mutant "$rule" 's/subject\.local && //'
+mutant "$rule" 's/ && subject\.active//'
+mutant "$rule" 's/action\.lookup("verb") == "start"/true/'
+mutant "$rule" 's/systemd1\.manage-units"/systemd1.manage-unit-files"/'
+mutant "$rule" 's/{16}\\\.service\$/{16}/'
+mutant "$back" 's/systemctl start -- "\$unit"/systemctl --no-ask-password start -- "$unit"/'
+
 # mutation checks (only from the top-level run): the helper without its target check or its hash compare must fail
 if [[ -z ${APPMGR_MUTANT:-} ]]; then
-  for m in protect hash defaults explicit entry wrap left; do
+  pids=() names=()
+  # "none" is the control: the same copy without a mutation must pass, or a broken copy would count as "caught"
+  for m in none protect hash defaults explicit entry wrap left; do
     mut=$tmp/mut-$m; mkdir -p "$mut/libexec" "$mut/backends" "$mut/test" "$mut/vendor"
-    cp -r "$src/backends/." "$mut/backends/"; cp "$src/vendor/app-protected" "$mut/vendor/"; cp "$src/test/appmgr-backend.sh" "$mut/test/"
+    cp -r "$src/backends/." "$mut/backends/"; cp -r "$src/vendor/app-protected" "$src/vendor/polkit" "$mut/vendor/"; cp "$src/test/appmgr-backend.sh" "$mut/test/"
     cp "$src/libexec/app-guard" "$src/libexec/app-remove" "$mut/libexec/"
     case $m in
+      none) ;;
       protect) sed -i 's/^    \[\[ -z \$refuse \]\] && refuse="\$n is protected: \$w"$/    :/' "$mut/libexec/app-guard"
                ! grep -q 'is protected: \$w"' "$mut/libexec/app-guard" || fail "mutation protect not applied" ;;
       hash) sed -i 's/^\[\[ \$hash == "\$want" \]\] || result false/true || result false/' "$mut/libexec/app-remove"
@@ -263,8 +333,12 @@ if [[ -z ${APPMGR_MUTANT:-} ]]; then
       wrap) sed -i 's/^  on \&\& \/\^ +\/ .*$/  on \&\& 0 { }/' "$mut/libexec/app-guard" ;;
       left) sed -i 's/^((\${#left\[@\]})) \&\& result false/false \&\& result false/' "$mut/libexec/app-remove" ;;
     esac
-    cmp -s "$mut/libexec/app-guard" "$src/libexec/app-guard" && cmp -s "$mut/libexec/app-remove" "$src/libexec/app-remove" && fail "mutation $m not applied"
-    if APPMGR_MUTANT=1 bash "$mut/test/appmgr-backend.sh" >/dev/null 2>&1; then fail "mutation $m was not caught"; fi
+    [[ $m == none ]] || ! cmp -s "$mut/libexec/app-guard" "$src/libexec/app-guard" || ! cmp -s "$mut/libexec/app-remove" "$src/libexec/app-remove" || fail "mutation $m not applied"
+    APPMGR_MUTANT=1 bash "$mut/test/appmgr-backend.sh" >/dev/null 2>&1 & pids+=("$!"); names+=("$m")
+  done
+  for i in "${!pids[@]}"; do r=caught; wait "${pids[i]}" && r=passed
+    if [[ ${names[i]} == none ]]; then [[ $r == passed ]] || fail "the copy without a mutation fails"
+    else [[ $r == caught ]] || fail "mutation ${names[i]} was not caught"; fi
   done
 fi
 echo "appmgr-backend: ok"

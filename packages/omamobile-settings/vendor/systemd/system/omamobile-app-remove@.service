@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MIT
 # The Settings app's Apps page: uninstalls one app, "/usr/lib/omamobile-settings/app-remove %I" (PKG:HASH) as root.
-# The polkit rule 50-omamobile-app-remove.rules lets the active local user start these units; the helper refuses
+# The polkit rule 50-omamobile-app-remove.rules lets the active local user start these units, after the admin PIN; the helper refuses
 # anything app-guard does not allow, or a target list other than the one the user confirmed. Not enabled.
 [Unit]
 Description=Uninstall app %I

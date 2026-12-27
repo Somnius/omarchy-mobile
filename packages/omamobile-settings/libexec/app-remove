@@ -1,19 +1,20 @@
 #!/bin/bash
 # SPDX-License-Identifier: MIT
 # app-remove PKG:HASH (root, from omamobile-app-remove@PKG:HASH.service; the polkit rule 50-omamobile-app-remove.rules
-# lets the active local user start those units and nothing else). Uninstalls one app the Settings Apps page confirmed:
+# lets the active local user start those units, after the admin PIN, and nothing else). Uninstalls one app the Settings Apps page confirmed:
 #   1. asks app-guard again, as root; refuses unless it says "ok" and its hash of the targets is HASH (what the user saw)
 #   2. removes PKG with Omarchy's own omarchy-pkg-drop (pacman -Rns --noconfirm as root)
 #   3. checks with pacman -Q that every target is gone, and writes the result for the page and a line to the log
 # Result: $run/app-remove.HASH (one file per request), one JSON line {"pkg":..,"hash":..,"ok":true|false,"why":".."} (0644).
 # Log: $log, "DATE removed NAME VERSION ..." per uninstall (the reinstall list).
-# Test hooks: OMAMOBILE_APPMGR_ROOT (a scratch root for run/ and log/), and then PATH is kept (stubs).
+# Test hooks: OMAMOBILE_APPMGR_ROOT (a scratch root for run/ and log/), and only with it OMAMOBILE_APPMGR_GUARD (the
+# app-guard to ask); PATH is then kept (stubs).
 set -uo pipefail
 export LC_ALL=C
 root=${OMAMOBILE_APPMGR_ROOT:-}
 if [[ -n $root ]]; then [[ $root == /* && $root != / && -d $root ]] || exit 2
 else export PATH=/usr/bin:/usr/share/omarchy/bin OMARCHY_PATH=/usr/share/omarchy; fi
-guard=${OMAMOBILE_APPMGR_GUARD:-/usr/lib/omamobile-settings/app-guard}
+guard=/usr/lib/omamobile-settings/app-guard; [[ -n $root ]] && guard=${OMAMOBILE_APPMGR_GUARD:-$guard}
 run=$root/run/omamobile-settings
 log=$root/var/log/omamobile-app-remove.log
 arg=${1:-}

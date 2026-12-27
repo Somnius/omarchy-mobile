@@ -30,8 +30,8 @@ const QHash<QString, ToolLimits> &toolLimits() {
         {"apps", {2, 65536, 20000, {}, true}},
         // appmgr: state runs pacman's dry run and lists every package that would go, stop waits for the app's units to
         // end. remove: the checks before (up to about 60 s), systemctl start (cut at 350 s: systemd's 25 s for the PIN
-        // and the unit's 320 s limit), the checks after: 440 s
-        {"appmgr", {3, 65536, 60000, {{"remove", 440000}}, true}},
+        // and the unit's 320 s limit), the checks after (up to about 25 s): 480 s
+        {"appmgr", {3, 65536, 60000, {{"remove", 480000}}, true}},
     };
     return table;
 }
@@ -55,7 +55,7 @@ int ActionRunner::run(const QString &tool, const QStringList &args) {
     const int timeoutMs = args.isEmpty() ? lim.timeoutMs : lim.slowVerbs.value(args.first(), lim.timeoutMs);
     for (qsizetype i = 0; i < args.size(); ++i) {
         const QString &a = args.at(i);
-        // apps, appmgr: the verb is a word, the second argument a desktop ID (appmgr's third: a 16-digit hash)
+        // apps, appmgr: the verb is a word, the second argument a desktop ID (appmgr's third is a word too; the backend checks that it is a hash)
         const bool ok = (lim.appIdArg && i == 1) ? appId.match(a).hasMatch() && !a.contains(QLatin1String("..")) : word.match(a).hasMatch();
         if (!ok) return fail("bad argument");
     }

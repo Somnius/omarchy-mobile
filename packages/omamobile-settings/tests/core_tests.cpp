@@ -162,6 +162,14 @@ private slots:
         QVERIFY(open && open->property("enabled").toBool());
         QMetaObject::invokeMethod(open, "clicked");
         QCOMPARE(page->property("wizard").toString(), QString("confirm"));
+        // Cancel and Back leave the question without removing anything
+        QMetaObject::invokeMethod(page->findChild<QObject *>("cancelUninstall"), "clicked");
+        QCOMPARE(page->property("wizard").toString(), QString());
+        QMetaObject::invokeMethod(open, "clicked");
+        QMetaObject::invokeMethod(page.get(), "goBack");
+        QCOMPARE(page->property("wizard").toString(), QString());
+        QVERIFY(page->property("canGoBack").toBool());
+        QMetaObject::invokeMethod(open, "clicked");
         QVERIFY(!QFile::exists(stubs("on") + "/removed"));
         QMetaObject::invokeMethod(page->findChild<QObject *>("confirmUninstall"), "clicked");
         QTRY_COMPARE(page->property("wizard").toString(), QString("done"));
@@ -172,6 +180,75 @@ private slots:
         // back from the result goes to the list
         QMetaObject::invokeMethod(page.get(), "goBack");
         QVERIFY(!page->property("canGoBack").toBool());
+    }
+    void uninstallQuestionIsCentredAndSaysWhyItFailed() {
+        // a backend whose remove ends without the PIN, and an app that takes many packages with it
+        QVERIFY(QDir(m_stubs.path()).mkpath("nopin"));
+        QFile::copy(stubs("on") + "/apps.sh", stubs("nopin") + "/apps.sh");
+        QFile mgr(stubs("nopin") + "/appmgr.sh");
+        QVERIFY(mgr.open(QIODevice::WriteOnly));
+        mgr.write("case $1 in\n"
+                  "  state) t=; for i in $(seq 1 60); do t+=\"${t:+,}{\\\"name\\\":\\\"lib-with-a-long-name-$i\\\",\\\"version\\\":\\\"1.0-1\\\",\\\"protected\\\":false,\\\"why\\\":\\\"\\\"}\"; done\n"
+                  "    printf '{\"id\":\"%s\",\"kind\":\"package\",\"package\":\"bpkg\",\"units\":[],\"removable\":true,\"why\":\"\",\"targets\":[%s],\"required_by\":\"\",\"optional_for\":\"\",\"hash\":\"00112233445566ff\",\"reinstall\":\"\"}\\n' \"$2\" \"$t\" ;;\n"
+                  "  remove) printf '{\"error\":\"The PIN was not entered, so nothing was removed.\"}\\n' ;;\n"
+                  "esac\n");
+        mgr.close();
+        ActionRunner runner;
+        runner.setBackendDir(stubs("nopin"));
+        Backend backend;
+        backend.setBackendDir(stubs("off"));
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("actions", &runner);
+        engine.addImageProvider(QStringLiteral("appicon"), new AppIconProvider);
+        QQmlComponent component(&engine);
+        component.setData("import QtQuick\nimport QtQuick.Controls\nApplicationWindow { width: 400; height: 800; visible: true; property int escapes: 0\n"
+                          "Shortcut { sequence: \"Escape\"; onActivated: escapes++ }\n"
+                          "Loader { objectName: \"loader\"; anchors.fill: parent; anchors.margins: 20; source: \"qrc:/AppsPage.qml\" } }", QUrl("qrc:/"));
+        std::unique_ptr<QObject> window(component.create());
+        QVERIFY2(window, qPrintable(component.errorString()));
+        QObject *page = window->findChild<QObject *>("appsPage");
+        QVERIFY(page);
+        QTRY_VERIFY(!page->property("scanning").toBool());
+        QMetaObject::invokeMethod(page, "showApp", Q_ARG(QVariant, page->property("apps").toList().at(0)));
+        QTRY_COMPARE(page->property("mgr").toMap().value("hash").toString(), QString("00112233445566ff"));
+        QObject *question = page->findChild<QObject *>("uninstallQuestion");
+        QVERIFY(question && !question->property("opened").toBool());
+        QMetaObject::invokeMethod(page->findChild<QObject *>("uninstallApp"), "clicked");
+        QTRY_VERIFY(question->property("opened").toBool());
+        QVERIFY(question->property("modal").toBool());
+        // centred, and all of it on the screen however long the list is: the list scrolls, the buttons stay
+        const auto num = [question](const char *name) { return question->property(name).toDouble(); };
+        QTRY_VERIFY(num("height") > 500 && num("height") <= 800 - 30);
+        QVERIFY(qAbs(num("x") + num("width") / 2 - 200) <= 1);
+        QVERIFY(qAbs(num("y") + num("height") / 2 - 400) <= 1);
+        QObject *body = question->findChild<QObject *>("questionBody");
+        QVERIFY(body && body->property("contentHeight").toDouble() > body->property("height").toDouble());
+        // Escape (what the phone's back swipe sends) closes the question; the window's own Escape stays out of it
+        auto *win = qobject_cast<QQuickWindow *>(window.get());
+        QVERIFY(win && QTest::qWaitForWindowExposed(win));
+        win->requestActivate();
+        QTRY_COMPARE(QGuiApplication::focusWindow(), win);
+        QTest::keyClick(win, Qt::Key_Escape);
+        QTRY_VERIFY(!question->property("opened").toBool());
+        QCOMPARE(page->property("wizard").toString(), QString());
+        QCOMPARE(window->property("escapes").toInt(), 0);
+        QTest::keyClick(win, Qt::Key_Escape);
+        QCOMPARE(window->property("escapes").toInt(), 1);
+        QMetaObject::invokeMethod(page->findChild<QObject *>("uninstallApp"), "clicked");
+        QTRY_VERIFY(question->property("opened").toBool());
+        QMetaObject::invokeMethod(question->findChild<QObject *>("confirmUninstall"), "clicked");
+        QCOMPARE(page->property("wizard").toString(), QString("removing"));
+        QVERIFY(question->findChild<QObject *>("removingText")->property("text").toString().contains("PIN within 25 seconds"));
+        // Back while it runs does nothing
+        QMetaObject::invokeMethod(page, "goBack");
+        QCOMPARE(page->property("wizard").toString(), QString("removing"));
+        QTRY_COMPARE(page->property("wizard").toString(), QString("failed"));
+        QVERIFY(question->property("opened").toBool());
+        QCOMPARE(question->findChild<QObject *>("doneText")->property("text").toString(), QString("The PIN was not entered, so nothing was removed."));
+        QMetaObject::invokeMethod(question->findChild<QObject *>("closeUninstall"), "clicked");
+        QTRY_VERIFY(!question->property("opened").toBool());
+        QVERIFY(page->property("canGoBack").toBool());   // still on the app's page
     }
     void runnerTakesAppmgrArguments() {
         ActionRunner runner;

@@ -6,13 +6,15 @@
 #                                   "reinstall"}
 #       kind: package (pacman), webapp / tui (Omarchy's web app and TUI launchers), user (a launcher in your folder),
 #       other (Flatpak and the rest: not removed here)
-#   appmgr.sh stop ID              systemctl --user stop of the app's own units (app*.slice, its ID or command in the name)
-#   appmgr.sh remove ID HASH       uninstalls; HASH is state's "hash", the target list the user confirmed
+#   appmgr.sh stop ID              systemctl --user stop of the app's own units (app*.slice, its ID or command in the name);
+#                                  never by process name, never anything outside app*.slice
+#   appmgr.sh remove ID HASH       uninstalls; HASH is state's "hash", the target list the user confirmed. Answers
+#                                  "ok", and "warning" when the app is gone but not all of it went as shown
 # The unit keys are the names systemd gives the app's units (app-<launcher>-<KEY>-<random>.scope or app-<launcher>-<KEY>@<random>.service).
 # Uninstall reuses Omarchy's own scripts, as omarchy-remove-launcher-entry dispatches: a web app goes through
 # omarchy-webapp-remove, a TUI through omarchy-tui-remove, a pacman package through omarchy-pkg-drop in the root helper
 # (omamobile-app-remove@PKG:HASH.service, after app-guard allows it; see libexec/app-remove), a launcher in your own
-# folder is deleted. Never by process name, never anything outside app*.slice.
+# folder is deleted.
 set -euo pipefail
 set +x
 export LC_ALL=C
@@ -169,7 +171,7 @@ if [[ $verb == state ]]; then
 fi
 
 # remove
-want=$3
+want=$3 warning=''
 [[ $removable == true ]] || fail "$(esc "$why")"
 base=${path##*/}; base=${base%.desktop}
 case $kind in
@@ -181,7 +183,19 @@ case $kind in
     unit="omamobile-app-remove@$(systemd-escape -- "$pkg"):$want.service"
     rm -f -- "$run_dir/app-remove.$want" 2>/dev/null || true   # never read an earlier attempt's answer (root's file: may stay)
     mark=$(mktemp) || fail "cannot start the uninstall"
-    timeout -k 5 330 systemctl --no-ask-password start -- "$unit" >/dev/null 2>&1 || true
+    # no --no-ask-password: the polkit rule answers AUTH_ADMIN, so systemctl asks the session's polkit agent (the shell's
+    # PIN pad) and waits for the owner. systemd gives the prompt 25 s, then the unit has TimeoutStartSec=320: 350 s is the
+    # backstop, and the app's runner kills the whole remove at 480 s
+    err=$(timeout -k 5 350 systemctl start -- "$unit" 2>&1 >/dev/null) || true
+    # a PIN typed right at the limit: systemctl gave up a moment before systemd did, and the unit runs after all. Look for
+    # 3 s, and wait for a unit that did start (its own limit is 320 s)
+    if [[ $err == *' timed out'* ]]; then
+      for ((i = 0; i < 325; i++)); do
+        st=$(timeout 5 systemctl show -P ActiveState -- "$unit" 2>/dev/null) || st=''
+        [[ $st == activating ]] || ((i < 3)) || break
+        sleep 1
+      done
+    fi
     last=''
     # only an answer written for this run counts (an earlier run with the same hash leaves its file behind)
     [[ $run_dir/app-remove.$want -nt $mark ]] && { last=$(head -c 2048 -- "$run_dir/app-remove.$want" 2>/dev/null | sed -n 1p) || last=''; }
@@ -189,12 +203,17 @@ case $kind in
     # pacman is the judge: the package must be gone, and the helper's line must be about this request
     if timeout 10 pacman -Q -- "$pkg" >/dev/null 2>&1; then
       w=$(python3 -I -c 'import json,sys; d=json.loads(sys.argv[1]); print(d["why"] if d.get("hash")==sys.argv[2] else "")' "$last" "$want" 2>/dev/null) || w=''
+      # a cancelled, wrong or unanswered PIN: "Access denied", "Interactive authentication required", or "Connection timed
+      # out" / "Method call timed out" when nobody answered. The helper never ran, so it left no answer of its own
+      [[ -z $w && ( $err == *'Access denied'* || $err == *'nteractive authentication'* || $err == *' timed out'* ) ]] \
+        && w="The PIN was not entered, so nothing was removed."
       fail "$(esc "${w:-the uninstall did not run (permission or service failure)}")"
     fi
     # the helper must report this request done (it checks every target is gone)
     okl=$(python3 -I -c 'import json,sys; d=json.loads(sys.argv[1]); print("yes" if d.get("hash")==sys.argv[2] and d.get("ok") is True else d.get("why",""))' "$last" "$want" 2>/dev/null) || okl=''
-    [[ $okl == yes ]] || fail "$(esc "${okl:-the uninstall result could not be read}")"
+    # the package is gone, but not everything went as shown: that is an uninstall with a warning, not a failure
+    [[ $okl == yes ]] || warning=${okl:-the uninstall result could not be read}
     ;;
 esac
 [[ -e $path ]] && [[ $kind != package ]] && fail "the launcher is still there"
-printf '{"ok":true,"kind":"%s","reinstall":%s}\n' "$kind" "$(js "$reinstall")"
+printf '{"ok":true,"kind":"%s","reinstall":%s,"warning":%s}\n' "$kind" "$(js "$reinstall")" "$(js "$warning")"
