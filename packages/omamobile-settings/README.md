@@ -48,7 +48,7 @@ terminals' font size) and `omarchy-hyprland-toggle no-animations` (also blur and
 runs `backends/accessibility.sh`, which reads the size back from `~/.config/omarchy/shell.toml` and the animations from
 the running Hyprland, and puts the flag back when Hyprland didn't take it (with no running Hyprland it keeps the flag for the next start and says so). A control whose command is missing isn't shown.
 
-A fourth page, Status bar, picks how the bar draws the battery (icon, percentage, icon and percentage, a wide icon, or a
+The Status bar page picks how the bar draws the battery (icon, percentage, icon and percentage, a wide icon, or a
 wide icon with the percentage inside) and shows or hides five icons: Bluetooth, Wi-Fi and Ethernet (one place in the
 bar, so one switch), the mobile signal, Do not disturb and the unread notifications count. They are
 `bar.batteryStyle` and `bar.statusIcons.<name>` (`false` hides) in `~/.config/omarchy/shell.json`, which

@@ -16,13 +16,14 @@
 # such a file and leaves it alone too. Written through a unique temp file and a rename, under a flock (shell.json.lock
 # beside it; Omarchy's own writers do not take it). Nothing is written when the value is already there. After a write the running shell
 # is told with `omarchy-shell shell reloadConfig` (5 s at most); if that fails the JSON carries an "error" (the
-# value is saved) and the next set reloads again. The answer is always what the file holds after the call.
+# value is saved) and the next set reloads again. That mark is in the runtime directory: after a restart the shell has
+# read the file anyway. The answer is always what the file holds after the call.
 set -euo pipefail
 set +x
 export OMARCHY_PATH=${OMARCHY_PATH:-/usr/share/omarchy}
 profile=${OMAMOBILE_SHELL_PROFILE:-/usr/share/omamobile/shell/profile/shell.json}
 exec /usr/bin/python3 -I - "$HOME/.config/omarchy/shell.json" "$profile" "$OMARCHY_PATH/config/omarchy/shell.json" \
-  "${XDG_STATE_HOME:-$HOME/.local/state}/omamobile/statusbar-reload-pending" "$@" <<'PY'
+  "${XDG_RUNTIME_DIR:-/run/user/$UID}/omamobile-statusbar-reload-pending" "$@" <<'PY'
 import fcntl, json, os, subprocess, sys, tempfile
 shell_path, profile_path, defaults_path, pending_path, *args = sys.argv[1:]
 STYLES = ["icon", "percent", "icon-percent", "horizontal", "horizontal-percent"]
@@ -129,9 +130,7 @@ with lock:
     result = state(cfg)
     if pending:
         # the mark goes down before the reload, so a run killed meanwhile still leaves it for the next change
-        try:
-            os.makedirs(os.path.dirname(pending_path), exist_ok=True)
-            open(pending_path, "w").close()
+        try: open(pending_path, "w").close()
         except OSError: pass
         if reload():
             try: os.unlink(pending_path)

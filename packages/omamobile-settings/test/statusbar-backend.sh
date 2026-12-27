@@ -7,7 +7,7 @@ set -euo pipefail
 src=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 model=${OMAMOBILE_BAR_MODEL:-$src/../omamobile-shell/plugins/omamobile.bar/StatusModel.js}
 tmp=$(mktemp -d); trap 'rm -rf -- "$tmp"' EXIT
-mkdir -p "$tmp/bin" "$tmp/home/.config/omarchy" "$tmp/omarchy/config/omarchy"
+mkdir -p "$tmp/bin" "$tmp/run" "$tmp/home/.config/omarchy" "$tmp/omarchy/config/omarchy"
 export T=$tmp
 cat > "$tmp/bin/omarchy-shell" <<'EOT'
 #!/bin/sh
@@ -18,7 +18,7 @@ EOT
 chmod +x "$tmp/bin/omarchy-shell"
 cfg=$tmp/home/.config/omarchy/shell.json
 printf '{"version":1,"bar":{"position":"top"},"idle":{"lock":60}}\n' > "$tmp/omarchy/config/omarchy/shell.json"
-run() { env HOME=$tmp/home XDG_STATE_HOME=$tmp/state OMARCHY_PATH=$tmp/omarchy OMAMOBILE_SHELL_PROFILE=$tmp/profile.json PATH="$tmp/bin:/usr/bin" bash "${B:-$src/backends/statusbar.sh}" "$@" || true; }
+run() { env HOME=$tmp/home XDG_RUNTIME_DIR=$tmp/run OMARCHY_PATH=$tmp/omarchy OMAMOBILE_SHELL_PROFILE=$tmp/profile.json PATH="$tmp/bin:/usr/bin" bash "${B:-$src/backends/statusbar.sh}" "$@" || true; }
 eq() { [[ $1 == "$2" ]] || { echo "FAIL: got $1, want $2" >&2; exit 1; }; }
 all='{"bluetooth":true,"wifi":true,"cell":true,"dnd":true,"unread":true}'
 key() { python3 -I -c 'import json,sys; d=json.load(open(sys.argv[1])); print(json.dumps(eval(sys.argv[2]),separators=(",",":")))' "$cfg" "$1"; }
@@ -62,6 +62,11 @@ eq "$(run get)" "{\"batteryStyle\":\"horizontal-percent\",\"icons\":$all}"
 touch "$tmp/down"; run battery horizontal >/dev/null; run battery horizontal-percent >/dev/null; rm "$tmp/down"; : > "$tmp/calls"
 eq "$(run battery horizontal-percent)" "{\"batteryStyle\":\"horizontal-percent\",\"icons\":$all}"
 grep -qx 'shell reloadConfig' "$tmp/calls" || { echo "FAIL: a pending reload was not retried" >&2; exit 1; }
+# a restart empties the runtime directory: the page no longer says that the shell did not reload
+touch "$tmp/down"; run battery horizontal >/dev/null; run battery horizontal-percent >/dev/null; rm "$tmp/down"
+[[ -n $(find "$tmp/run" -type f) && -z $(find "$tmp/home" -name '*pending*') ]] || { echo "FAIL: the mark is not in the runtime directory" >&2; exit 1; }
+find "$tmp/run" -mindepth 1 -delete
+eq "$(run get)" "{\"batteryStyle\":\"horizontal-percent\",\"icons\":$all}"
 : > "$tmp/calls"; run battery horizontal-percent >/dev/null
 [[ ! -s $tmp/calls ]] || { echo "FAIL: reloaded with nothing pending" >&2; exit 1; }
 # a shell.json that does not parse, or is not version 1 (the shell ignores both), is never written
