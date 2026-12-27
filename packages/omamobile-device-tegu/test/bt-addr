@@ -157,6 +157,22 @@ boot 1; echo 0 > "$S/fresh"; echo 1 > "$S/powered"
 echo 'set_ powered 1' > "$S/after-public-addr"; echo 'set_ gone -1' > "$S/before-power-on"; run
 ((rc)) || fail "an index gone at the last power on fails the unit"
 
+# No usable address: the placeholder stays, the controller is left alone and
+# the log says so without printing what was there.
+unusable() {   # unusable NAME VALUE TEXT
+  printf '%s' "$2" > "$tmp/dt"
+  boot 1; run
+  ((rc == 0)) || fail "$1: exit $rc"
+  log "$1: the controller is left alone" ""
+  grep -c "keeps its placeholder address: .*$3" "$tmp/out" > /dev/null || fail "$1: logged (got: $(cat "$tmp/out"))"
+  [[ -z $2 ]] || ! grep -ciF -- "$2" "$tmp/out" > /dev/null || fail "$1: no value in the log"
+}
+unusable "an empty address" "" "is missing"
+unusable "a short address" "$doc" "is not an address"
+unusable "a local address" "02${real:2}" "is not a global unicast one"
+unusable "a multicast address" "01${real:2}" "is not a global unicast one"
+printf '%s\0' "${real,,}" > "$tmp/dt"
+
 # A call that hangs is cut off.
 boot 0; : > "$S/stuck-power-off"; run
 is "a stuck call" 0 0
