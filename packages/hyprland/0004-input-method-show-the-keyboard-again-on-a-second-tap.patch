@@ -1,7 +1,8 @@
 Subject: [PATCH] input-method: show the keyboard again on a second tap
 
 Against Hyprland v0.57.0 (src/managers/input/InputMethodRelay.{cpp,hpp},
-src/managers/input/TextInput.{cpp,hpp}, src/protocols/TextInputV3.{cpp,hpp}).
+src/managers/input/TextInput.{cpp,hpp}, src/protocols/InputMethodV2.{cpp,hpp},
+src/protocols/TextInputV3.{cpp,hpp}).
 
 A tap on a text field that already has the focus makes GTK 3 and GTK 4 send
 enable and commit again, which is how a client asks for the on-screen
@@ -15,6 +16,10 @@ Tell a repeated enable apart, and when a touch or a click on that client came
 just before it, deactivate the input method and activate it again, each with
 its done. Without one it stays an ordinary commit, so an app that enables
 again on its own doesn't bring the keyboard back.
+
+While the input method has a preedit set it stays an ordinary commit too: with
+the off and on, a tap in the field made fcitx5 drop what was being composed
+(pinyin the word, hangul the syllable).
 
 --- a/src/managers/input/InputMethodRelay.cpp
 +++ b/src/managers/input/InputMethodRelay.cpp
@@ -107,7 +112,7 @@ again on its own doesn't bring the keyboard back.
          m_listeners.disable = INPUT->m_events.disable.listen([this] { onDisabled(); });
          m_listeners.commit  = INPUT->m_events.onCommit.listen([this] { onCommit(); });
          m_listeners.reset   = INPUT->m_events.reset.listen([this] { onReset(); });
-@@ -170,6 +171,28 @@
+@@ -170,6 +171,29 @@
      });
  }
  
@@ -123,8 +128,9 @@ again on its own doesn't bring the keyboard back.
 +    // is active already sees no change, so a keyboard the user had hidden
 +    // stayed hidden. Send it a deactivation and an activation, each with its
 +    // done. Only after a touch or a click on this client: a client enabling
-+    // again on its own must not bring back a hidden keyboard.
-+    if (relay.getFocusedTextInput() == this && relay.pressedRecentlyOn(client())) {
++    // again on its own must not bring back a hidden keyboard. And not while the
++    // input method is composing: fcitx5 drops its preedit when it goes inactive.
++    if (relay.getFocusedTextInput() == this && relay.pressedRecentlyOn(client()) && !relay.m_inputMethod->hasPreedit()) {
 +        relay.deactivateIME(this);
 +        relay.activateIME(this);
 +        return;
@@ -154,6 +160,42 @@ again on its own doesn't bring the keyboard back.
          CHyprSignalListener disable;
          CHyprSignalListener reset;
          CHyprSignalListener commit;
+--- a/src/protocols/InputMethodV2.cpp
++++ b/src/protocols/InputMethodV2.cpp
+@@ -230,6 +230,9 @@
+         return;
+     m_resource->sendActivate();
+     m_active = true;
++
++    // a preedit from before doesn't carry over
++    m_current.preeditString.committed = false;
+ }
+ 
+ void CInputMethodV2::deactivate() {
+@@ -239,6 +242,11 @@
+     m_active = false;
+ }
+ 
++bool CInputMethodV2::hasPreedit() {
++    // the string stays from an older commit, only committed tells whether the last one set it
++    return m_active && m_current.preeditString.committed && !m_current.preeditString.string.empty();
++}
++
+ void CInputMethodV2::surroundingText(const std::string& text, uint32_t cursor, uint32_t anchor) {
+     m_resource->sendSurroundingText(text.c_str(), cursor, anchor);
+ }
+--- a/src/protocols/InputMethodV2.hpp
++++ b/src/protocols/InputMethodV2.hpp
+@@ -61,6 +61,9 @@
+     void       sendMods(uint32_t depressed, uint32_t latched, uint32_t locked, uint32_t group);
+     void       setKeyboard(SP<IKeyboard> keyboard);
+ 
++    // whether it is composing: its last commit since it was activated set a preedit
++    bool       hasPreedit();
++
+     wl_client* client();
+     wl_client* grabClient();
+ 
 --- a/src/protocols/TextInputV3.cpp
 +++ b/src/protocols/TextInputV3.cpp
 @@ -30,6 +30,8 @@

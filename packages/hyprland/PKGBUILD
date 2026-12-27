@@ -137,7 +137,7 @@ sha256sums=('82d006ba9264fe67266c7d583c16f1a6c64d51424dbdc472c3e9c9d5ddfcd559'
             'a5670d9a6cdee3f3990a81cdecfd5e1f95771ebd1d7b1e2622ac7187684b8836'
             'c69e64fe55a25a7baa2751ff795ae1f8a1ddfc1d162b9b35f9d821675be02bb7'
             '3849c832de8fbbacf344bcb1601f2d25789c2f4e87e44f12a6f88f74dafd482b'
-            'ad92752c3f36ab8ae0a09a85c175f0918a0fa2f462f52041b700ae3ce5a90c51')
+            'b95b3c7ca6764f0e0609c4fb3206cd32124cd169072f98100e09785986d13ec8')
 
 prepare() {
 	ln -sf hyprland-source "$_archive"
