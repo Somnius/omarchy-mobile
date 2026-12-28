@@ -427,6 +427,8 @@ Item {
     if (actionKind === "disconnect" && !device.connected) finishAction()
     else if (!actionViaHelper && actionKind === "connect" && device.connected) finishAction()
     else if (!actionViaHelper && actionKind === "pair" && (device.paired || device.bonded)) {
+      // The helper's agent may have shown a code for it; its result won't come.
+      if (pairing.address !== "") pairing = BluetoothModel.pairingStep(null, { event: "reset" })
       if (!device.trusted) device.trusted = true
       if (device.connected) finishAction()
       else if (!fallbackConnectSent) { fallbackConnectSent = true; device.connect() }
