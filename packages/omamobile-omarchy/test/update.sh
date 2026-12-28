@@ -412,15 +412,50 @@ printf '1234\n' | python3 -I "$U" start >/dev/null; wait_done
 ok "patches failed: result patches-failed, with the log" 'python3 -c "import json; d=json.load(open(\"$last\")); assert d[\"result\"] == \"patches-failed\" and \"omarchy-patches.log\" in d[\"message\"]"'
 echo '{"result": "ok"}' >"$t/patch-status.json"
 
-# Omarchy's update failing
+# Omarchy's update failing: check reports it until a run gets through
+unfinished() { python3 -I "$U" check --json --offline | python3 -c "import json,sys; print(json.load(sys.stdin)['unfinished'])"; }
+ok "a finished update leaves nothing unfinished" '[[ $(unfinished) == False ]]'
+rm -f "$t/sudo-ok"
+printf '1234\n' | FAKE_UPDATE_RC=1 python3 -I "$U" start >/dev/null; wait_done
+ok "a failing update: check says it is unfinished" '[[ $(unfinished) == True ]]'
+rm -f "$t/sudo-ok"
+printf '9999\n' | python3 -I "$U" start >/dev/null; wait_done
+ok "a wrong PIN doesn't clear it" '[[ $(unfinished) == True ]]'
+# The kernel went to slot B during the run that stopped
+printf '{"result": "written", "release": "7.9.9-test", "kernel_changed": true, "time": %s, "message": ""}\n' "$(date +%s)" >"$t/boot-unfinished.json"
+sleep 1.1
+rm -f "$t/sudo-ok"
+printf '1234\n' | OMAMOBILE_BOOT_UPDATE_STATUS=$t/boot-unfinished.json python3 -I "$U" start >/dev/null; wait_done
+ok "the next update that gets through clears it" '[[ $(unfinished) == False ]]'
+ok "and asks for the restart the first one needed" 'python3 -c "import json; d=json.load(open(\"$last\")); assert d[\"needs_reboot\"] and \"7.9.9-test\" in d[\"reasons\"][0], d"'
+rm -f "$t/sudo-ok"
+printf '9999\n' | python3 -I "$U" start >/dev/null; wait_done
+ok "a wrong PIN alone leaves nothing unfinished" '[[ $(unfinished) == False ]]'
 rm -f "$t/sudo-ok"
 printf '1234\n' | FAKE_UPDATE_RC=1 python3 -I "$U" start >/dev/null; wait_done
 ok "a failing update: result failed with the log path" 'python3 -c "import json; d=json.load(open(\"$last\")); assert d[\"result\"] == \"failed\" and d[\"log\"] in d[\"message\"]"'
 
+# A run that was killed: status writes the result it could not
+run=$XDG_RUNTIME_DIR/omamobile-update
+sleep 60 & victim=$!
+echo "$victim" >"$run/pid"; echo running >"$run/state"; printf 'step\tUpdate system packages\n' >"$run/events"
+st=$(python3 -I "$U" status --json)
+ok "a live run: status says running and writes no result" 'python3 -c "import json,sys; d=json.loads(sys.argv[1]); assert d[\"running\"] and d[\"last\"][\"result\"] == \"failed\"" "$st" && ! grep -c "^result" "$run/events" >/dev/null'
+kill "$victim"; wait "$victim" 2>/dev/null || true
+st=$(python3 -I "$U" status --json)
+ok "a dead run: status reports it as interrupted, unseen" 'python3 -c "import json,sys; d=json.loads(sys.argv[1]); assert not d[\"running\"] and d[\"unseen\"] and d[\"last\"][\"result\"] == \"interrupted\"" "$st"'
+ok "a dead run: the sheet's events get the result" '[[ $(grep -c "^result" "$run/events") == 1 && $(tail -1 "$run/events") == "state"*done ]]'
+echo running >"$run/state"; : >"$run/events"
+for _ in 1 2 3; do python3 -I "$U" status --json >"$t/status-$_.json" & pids+=($!); done; wait "${pids[@]}"
+ok "a dead run is reported once" '[[ $(grep -c "^result" "$run/events") == 1 ]]'
+
 # Wrong PIN
 rm -f "$t/sudo-ok"; : >"$calls"
-rc=0; out=$(printf '9999\n' | python3 -I "$U" start) || rc=$?
+printf '#!/bin/bash\nsleep 0.5\nexec "%s" "$@"\n' "$fake/pacman" >"$t/slow-pacman"; chmod +x "$t/slow-pacman"
+rc=0; out=$(printf '9999\n' | OMAMOBILE_PACMAN=$t/slow-pacman python3 -I "$U" start) || rc=$?
+cp "$last" "$t/last-at-return.json"
 ok "wrong PIN: start exits 3" '[[ $rc == 3 && $out == auth-failed ]]'
+ok "wrong PIN: the result is written when start returns" 'python3 -c "import json; d=json.load(open(\"$t/last-at-return.json\")); assert d[\"result\"] == \"auth-failed\""'
 wait_done
 ok "wrong PIN: Omarchy's update never ran" '! grep -c "^omarchy-update" "$calls" >/dev/null'
 ok "wrong PIN: result auth-failed" 'python3 -c "import json; d=json.load(open(\"$last\")); assert d[\"result\"] == \"auth-failed\""'
