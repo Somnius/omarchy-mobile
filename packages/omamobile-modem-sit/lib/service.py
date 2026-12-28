@@ -201,7 +201,7 @@ def operator_name(payload):
     names = [payload[a:b].split(b'\0', 1)[0].decode('utf-8', 'replace').strip()
              for a, b in ((6, 38), (38, 102))]
     good = [n for n in names if n and n.isprintable()]
-    return dict(plmn=plmn if plmn.isdigit() else '', name=good[0] if good else '')
+    return dict(plmn=plmn if plmn.isdigit() else '', operator=good[0] if good else '')
 
 
 def internet_dropped(payload, response=None):
@@ -306,7 +306,7 @@ class Service:
         self.audio_error = ''
         self.muted = False
         self.pending = None
-        self.hangup_deadline = None
+        self.release_by = {}  # call ID: (deadline, True for a set-up), see expect_release()
         self.release_unconfirmed = False
         self.screen_on = None
         self.next_screen_check = 0
@@ -409,6 +409,17 @@ class Service:
     def live(self):
         return [c for c in self.calls.values() if c['state'] != 'terminated']
 
+    def expect_release(self, call, setup=False):
+        """The radio goes off if this call isn't resolved in 12 seconds.
+
+        After a hang-up only the end of that call resolves it. After a dial
+        or an answer with no reply (setup) the outcome is just unknown, so
+        news that the call goes on resolves it too. Kept per call: with two
+        calls, the end of one says nothing about the other."""
+        if setup and call['id'] in self.release_by:
+            return  # a hang-up is already waited for
+        self.release_by[call['id']] = (time.monotonic() + 12, setup)
+
     def save_calls(self):
         # A restart must not silently abandon a possibly connected call.
         path = paths.RUN / 'active.json'
@@ -465,8 +476,15 @@ class Service:
         self.indication_counts[key] = self.indication_counts.get(key, 0) + 1
         if ident in (0x010c, 0x010d, 0x0d1e, 0x0d20):
             reference = persist_sms(packet)
-            self.client.request(0x0d1d if ident >= 0x0d00 else 0x0102, struct.pack('<IBI', 1, reference, 0))
-            print('SMS stored and acknowledged', flush=True)
+            try:
+                self.client.request(0x0d1d if ident >= 0x0d00 else 0x0102, struct.pack('<IBI', 1, reference, 0))
+                print('SMS stored and acknowledged', flush=True)
+            except (ModemError, TimeoutError) as error:
+                # The message is safe on disk. Without the acknowledgement
+                # the network may send it again; that's no reason to end
+                # calls and SMS for the rest of the boot.
+                print('SMS stored; the acknowledgement failed:',
+                      f'modem error {error.error}' if isinstance(error, ModemError) else 'no reply', flush=True)
             for path in paths.INBOX.glob('*.sit'):
                 self.ingest(path)
             self.publish()
@@ -568,9 +586,15 @@ class Service:
             call['since'] = time.time()
             if state == 6:
                 call['reason'] = 'terminated' if cause == 16 else 'error'
+                self.release_by.pop(call['id'], None)
                 if not self.live():
                     self.audio_stop()
-                    self.hangup_deadline = None
+            elif self.release_by.get(call['id'], (0, False))[1] and \
+                    call['state'] in ('dialing', 'ringing-out', 'active', 'held'):
+                # The dial or the answer with no reply did go through. A call
+                # that only rings on says nothing about the answer, and under
+                # a pending dial it's another call.
+                del self.release_by[call['id']]
             self.save_calls()
 
     def answer_carrier_request(self):
@@ -729,7 +753,8 @@ class Service:
             if packet is None:
                 break
             self.event(packet)
-        if self.hangup_deadline and time.monotonic() > self.hangup_deadline:
+        now = time.monotonic()
+        if any(now > self.release_by.get(call['id'], (now,))[0] for call in self.live()):
             self.release_unconfirmed = True
             unconfirmed_release(self.client, 'hangup deadline expired')
 
@@ -984,7 +1009,7 @@ class Service:
                 raise RuntimeError('The carrier rejected the call')
             except (TimeoutError, OSError):
                 # Keep ownership and resolve queued status before any repeat.
-                self.hangup_deadline = time.monotonic() + 12
+                self.expect_release(call, setup=True)
                 raise RuntimeError('Call setup is uncertain; checking the modem')
             self.pump()
             return dict(call=call['id'], number=destination)
@@ -1026,10 +1051,10 @@ class Service:
                     call['answering'] = False
                     raise
                 except BaseException:
-                    self.hangup_deadline = time.monotonic() + 12
+                    self.expect_release(call, setup=True)
                     raise
             else:
-                self.hangup_deadline = time.monotonic() + 12
+                self.expect_release(call)
                 self.client.request(0x0d03, bytes([call['modem_id'], 1, 0]))
             self.pump()
             return {}
@@ -1084,6 +1109,17 @@ def notify(message):
         sock.sendall(message.encode())
 
 
+def requester_gone(connection):
+    """Whether the other end has closed the connection. A client sends one
+    line and keeps its end open for the reply."""
+    if not select.select([connection], [], [], 0)[0]:
+        return False
+    try:
+        return connection.recv(1, socket.MSG_PEEK) == b''
+    except OSError:
+        return True
+
+
 def serve_one(service, connection, clients):
     """One request on one connection. True if the connection became a
     subscriber (the caller then keeps it open)."""
@@ -1107,6 +1143,11 @@ def serve_one(service, connection, clients):
             connection.sendall(json.dumps(dict(ok=True, result=dict(subscribed=True))).encode() + b'\n')
             service.subscribe(connection)
             return True
+        if isinstance(request, dict) and request.get('action') == 'dial' and requester_gone(connection):
+            # It waited behind a slow request (an SMS may take 90 s a part)
+            # until its client gave up and reported the call as failed.
+            print('Dial dropped: the requester has gone', flush=True)
+            return False
         result = service.dispatch(request)
         response = dict(ok=True, result=result)
     except UnconfirmedRelease:
