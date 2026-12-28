@@ -171,7 +171,7 @@ def two_commits():
         env, home = env_for(tmp)
         open(os.path.join(home, ".local/share/voxtype/models/ggml-tiny.en.bin"), "w").close()
         pcm = (tone(6.9) + silence(0.5)) * 3
-        r = subprocess.run([sys.executable, tool, "--from", "-", "--speed", "8"], input=vp.wav_bytes(pcm), env=env,
+        r = subprocess.run([sys.executable, tool, "--from", "-", "--speed", "4"], input=vp.wav_bytes(pcm), env=env,
                            stdout=subprocess.PIPE, timeout=60)
         lines = [json.loads(l) for l in r.stdout.decode().splitlines()]
         assert lines[-1]["secs"] > 20, "seconds count from the start of the recording: %s" % lines[-1]
