@@ -142,7 +142,7 @@ State on 2026-12-25, 20:14 UTC.
 | eSIM page | [#1428](https://github.com/omamobile/omamobile/pull/1428), [#1429](https://github.com/omamobile/omamobile/pull/1429) | drafts |
 | 5G (NSA) | [#1190](https://github.com/omamobile/omamobile/pull/1190) | open, changes requested |
 
-My open fixes for the shared modem packages are listed in [#1271](https://github.com/omamobile/omamobile/issues/1271#issuecomment-8120414969), so that this page doesn't go out of date with each merge.
+My fixes for the shared modem packages, merged on 2026-12-28, are listed in [#1271](https://github.com/omamobile/omamobile/issues/1271#issuecomment-8120414969), so that this page doesn't go out of date with each merge.
 
 ## Next
 
