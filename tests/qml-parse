@@ -54,7 +54,7 @@ EOF
     "$runner" -input "$tmp/tst_parse.qml" > "$tmp/out" 2>&1 || true
   grep -c "QML-DONE $#\$" "$tmp/out" > /dev/null || { cat "$tmp/out" >&2; fail "the engine was asked about all $# files"; }
   sed -n 's/.*QML-ERR //p' "$tmp/out" |
-    grep -vE '/test/.*\.js: No such file or directory$|: (module "[^"]*" (version [0-9.]+ )?is not installed|Type [A-Za-z0-9_.]+ unavailable|Script .+ unavailable|"[^"]*": no such directory)' || true
+    grep -vE '/test/.*\.js: No such file or directory$|: (module "[^"]*" (version [0-9.]+ )?is not installed|module "[^"]*" plugin "[^"]*" not found|Type [A-Za-z0-9_.]+ unavailable|Script .+ unavailable|"[^"]*": no such directory)' || true
 }
 
 # What it finds and what it leaves alone, with a module that isn't here, in
