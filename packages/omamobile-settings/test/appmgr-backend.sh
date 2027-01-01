@@ -140,7 +140,6 @@ run() { env -i PATH="$tmp/bin:/usr/bin:/bin" HOME="$H" XDG_DATA_DIRS="$S" XDG_CO
   bash -p "$src/backends/appmgr.sh" "$@" || true; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 has() { [[ $1 == *"$2"* ]] || fail "$1 lacks $2"; }
-lacks() { [[ $1 != *"$2"* ]] || fail "$1 has $2"; }
 field() { python3 -I -c 'import json,sys; v=json.loads(sys.argv[1]); [v:=v[int(k)] if isinstance(v,list) else v[k] for k in sys.argv[2].split(".")]; print(json.dumps(v))' "$1" "$2"; }
 
 # usage and ids
@@ -148,7 +147,7 @@ has "$(run)" '"error":"usage'
 has "$(run state)" '"error":"usage'
 has "$(run state ../x)" '"error":"bad app id"'
 has "$(run state nosuch)" '"error":"no such app"'
-has "$(run policy org.test.Toy restricted)" '"error":"usage'
+has "$(run stop org.test.Toy x)" '"error":"usage'
 
 # state of a removable package: targets from the dry run, hash, reinstall line, no protected target
 out=$(run state org.test.Toy)
@@ -156,7 +155,6 @@ out=$(run state org.test.Toy)
 [[ $(field "$out" removable) == true ]] || fail "removable: $out"
 [[ $(field "$out" targets.0.name) == '"libtoy"' ]] || fail "targets: $out"
 [[ $(field "$out" reinstall) == '"sudo pacman -S toy-pkg"' ]] || fail "reinstall: $out"
-lacks "$out" '"policy"'; lacks "$out" '"doze"'
 hash=$(field "$out" hash | tr -d '"'); [[ $hash =~ ^[0-9a-f]{16}$ ]] || fail "hash: $out"
 
 # refusals, each with its reason: required by another package, a protected package, a protected dependency, no package

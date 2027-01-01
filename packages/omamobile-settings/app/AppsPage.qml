@@ -297,7 +297,7 @@ ColumnLayout {
                 SettingsButton {
                     objectName: "uninstallApp"
                     text: qsTr("Uninstall...")
-                    enabled: page.mgr.removable === true && page.actReq === -1
+                    enabled: page.mgr.removable === true && !page.mgrBusy && page.actReq === -1
                     Layout.fillWidth: true
                     onClicked: { page.mgrStatus = ""; page.asked = page.mgr; page.wizard = "confirm" }
                 }
@@ -309,7 +309,6 @@ ColumnLayout {
             }
             SettingsLabel { visible: page.mgrBusy; text: qsTr("Checking what can be done..."); color: backend.muted; Layout.fillWidth: true }
             SettingsLabel { objectName: "mgrStatus"; visible: page.mgrStatus !== ""; text: page.mgrStatus; color: backend.muted; font.pixelSize: SettingsStyle.fontPx(13); wrapMode: Text.Wrap; Layout.fillWidth: true }
-
             SettingsLabel { visible: page.infoStatus !== ""; text: page.infoStatus; color: backend.muted; font.pixelSize: SettingsStyle.fontPx(13); wrapMode: Text.Wrap; Layout.fillWidth: true }
         }
     }

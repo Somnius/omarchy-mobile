@@ -255,6 +255,9 @@ private slots:
         QMetaObject::invokeMethod(question->findChild<QObject *>("confirmUninstall"), "clicked");
         QCOMPARE(page->property("wizard").toString(), QString("removing"));
         QVERIFY(question->findChild<QObject *>("removingText")->property("text").toString().contains("PIN within 25 seconds"));
+        // the PIN window takes the focus and gives it back: nothing is asked about the app meanwhile
+        QMetaObject::invokeMethod(page, "refreshMgr");
+        QCOMPARE(page->property("mgrReq").toInt(), -1);
         // Back while it runs does nothing
         QMetaObject::invokeMethod(page, "goBack");
         QCOMPARE(page->property("wizard").toString(), QString("removing"));
@@ -285,6 +288,7 @@ private slots:
         QVERIFY(stop && stop->property("enabled").toBool());
         QMetaObject::invokeMethod(stop, "clicked");
         QVERIFY(!stop->property("enabled").toBool()); // no second stop while the first one runs
+        QVERIFY(!page->findChild<QObject *>("uninstallApp")->property("enabled").toBool()); // and no uninstall
         QTRY_COMPARE(page->property("mgrStatus").toString(), QString("Stopped."));
         QVERIFY(!stop->property("enabled").toBool());
         QTRY_VERIFY(!page->property("mgrBusy").toBool()); // asked again: nothing is left to stop

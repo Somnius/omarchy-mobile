@@ -75,7 +75,7 @@ that is down (after `reset-failed`, so one that crashed too often isn't refused)
 polkit rule `50-omamobile-settings-services.rules` lets the active local user in `wheel` start and reset-failed four
 system units and nothing else: no stop, no restart. Sound is the user's own systemd and needs no rule.
 
-Omarchy's existing tools continue to provide the other settings changes. Network, wallpaper, app management beyond Stop and Uninstall and
+Omarchy's existing tools continue to provide the other settings changes. Network, wallpaper, app management beyond Stop and Uninstall, and
 recording controls are separate future contributions with their own runtime
 contracts and tests; this catalog does not offer those routes.
 
