@@ -31,6 +31,11 @@ ColumnLayout {
     readonly property bool canGoBack: app !== null
     function goBack() { app = null; info = ({}); infoStatus = ""; infoReq = -1; openReq = -1; resetMgr() }
     function resetMgr() { mgr = ({}); mgrBusy = false; mgrStatus = ""; mgrReq = -1; actReq = -1 }
+    function refreshMgr() {
+        if (!app || app.open === false || mgrReq !== -1 || actReq !== -1) return
+        mgrStatus = ""   // "Stopped." may not be true any more
+        loadMgr()
+    }
     function loadMgr() { mgrBusy = true; mgrReq = actions.run("appmgr", ["state", app.id]) }
     function iconSource(name) {
         const n = String(name || "")
@@ -67,8 +72,7 @@ ColumnLayout {
     Connections {
         target: Qt.application
         function onStateChanged() {
-            if (Qt.application.state === Qt.ApplicationActive && page.app && page.app.open !== false && page.mgrReq === -1 && page.actReq === -1)
-                page.loadMgr()
+            if (Qt.application.state === Qt.ApplicationActive) page.refreshMgr()
         }
     }
     Connections {

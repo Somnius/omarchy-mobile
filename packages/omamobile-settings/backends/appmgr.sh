@@ -33,11 +33,13 @@ name=$(jget name) path=$(jget path) pkg=$(jget package)
 [[ -f $path ]] || fail "no such app"
 exec_line=$(sed -n '/^\[Desktop Entry\]/,/^\[/{/^Exec=/{s/^Exec=//p;q}}' -- "$path" 2>/dev/null) || exec_line=''
 
-# another entry (a different ID) in the app's own folder or the user's has this command anywhere on its Exec line
+# another entry (a different ID) in the folders apps.sh lists has this command anywhere on its Exec line
 shared_cmd() {
-  local d f o files
-  for d in "${path%%/applications/*}/applications" "${XDG_DATA_HOME:-${HOME:-/nonexistent}/.local/share}/applications"; do
-    [[ -d $d ]] || continue
+  local d f o files dirs
+  IFS=: read -ra dirs <<< "${XDG_DATA_HOME:-${HOME:-/nonexistent}/.local/share}:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:${HOME:-/nonexistent}/.nix-profile/share"
+  for d in "${dirs[@]}"; do
+    [[ -n $d && -d $d/applications ]] || continue
+    d=$d/applications
     # an error while reading counts as shared: Stop then offers less, never the wrong app
     files=$(find -H "$d" -name '*.desktop' -xtype f -readable -exec awk -v c="$1" '
       FNR == 1 { s = 0 } /^\[/ { s = ($0 ~ /^\[Desktop Entry\]/) }

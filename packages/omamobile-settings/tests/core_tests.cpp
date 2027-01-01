@@ -180,9 +180,15 @@ private slots:
         QTRY_VERIFY(!page->property("mgrBusy").toBool()); // asked again: nothing is left to stop
         QCOMPARE(page->property("mgr").toMap().value("units").toList().size(), 0);
         QVERIFY(!stop->property("enabled").toBool());
+        QCOMPARE(page->property("mgrStatus").toString(), QString("Stopped."));
         QFile f(stubs("on") + "/stopped");
         QVERIFY(f.open(QIODevice::ReadOnly));
         QCOMPARE(QString::fromUtf8(f.readAll()).trimmed(), QString("stop org.a.B"));
+        // the app was opened again: coming back to the page asks again and "Stopped." goes away
+        QVERIFY(QFile::remove(stubs("on") + "/stopped"));
+        QMetaObject::invokeMethod(page.get(), "refreshMgr");
+        QCOMPARE(page->property("mgrStatus").toString(), QString());
+        QTRY_VERIFY(stop->property("enabled").toBool());
     }
     void runnerTakesAppmgrArguments() {
         ActionRunner runner;
