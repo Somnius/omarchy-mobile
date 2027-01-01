@@ -533,13 +533,17 @@ private slots:
         QVERIFY(list->y() + list->height() <= page->property("contentHeight").toReal() + 0.5);
         // a drag on the list goes on to the page when the list fits or is at its end, and moves only the list elsewhere
         const qreal end = page->property("contentHeight").toReal() - item->height();
+        auto *bar = page->findChild<QObject *>("pageBar");
+        QVERIFY(bar);
         auto drag = [&](int by) {
             const QPoint from = list->mapToScene(QPointF(list->width() / 2, by > 0 ? 20 : 60)).toPoint();
             QTest::mousePress(&window, Qt::LeftButton, {}, from);
             for (int i = 1; i <= 12; i++) QTest::mouseMove(&window, from + QPoint(0, by * i / 12), 10);
+            QCOMPARE(bar->property("opacity").toReal() > 0, page->property("moving").toBool());
             QTest::mouseRelease(&window, Qt::LeftButton, {}, from + QPoint(0, by));
             QTRY_VERIFY(!page->property("moving").toBool() && !list->property("moving").toBool());
         };
+        QTRY_COMPARE(bar->property("opacity").toReal(), 0.0);
         page->setProperty("contentY", end);
         drag(60);
         QVERIFY(page->property("contentY").toReal() < end);

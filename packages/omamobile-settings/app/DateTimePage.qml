@@ -10,7 +10,8 @@ Flickable {
     interactive: contentHeight > height
     boundsBehavior: Flickable.StopAtBounds
     clip: true
-    ScrollBar.vertical: SettingsScrollBar {}
+    // shown only while the page moves, and no finger can catch it
+    ScrollBar.vertical: SettingsScrollBar { objectName: "pageBar"; interactive: false; opacity: active ? 0.65 : 0 }
     // On its side with the keyboard up the page scrolls during a search too: the field must be in view
     onSearchingChanged: if (searching) contentY = 0
     property bool available: false
