@@ -29,7 +29,8 @@ ColumnLayout {
     property int mgrReq: -1
     property int actReq: -1
     readonly property bool canGoBack: app !== null
-    function goBack() { app = null; info = ({}); infoStatus = ""; infoReq = -1; openReq = -1; mgr = ({}); mgrStatus = ""; mgrReq = -1; actReq = -1 }
+    function goBack() { app = null; info = ({}); infoStatus = ""; infoReq = -1; openReq = -1; resetMgr() }
+    function resetMgr() { mgr = ({}); mgrBusy = false; mgrStatus = ""; mgrReq = -1; actReq = -1 }
     function loadMgr() { mgrBusy = true; mgrReq = actions.run("appmgr", ["state", app.id]) }
     function iconSource(name) {
         const n = String(name || "")
@@ -39,9 +40,9 @@ ColumnLayout {
         return "image://appicon/" + encodeURIComponent(n === "" ? "application-x-executable" : n)
     }
     function showApp(entry) {
-        // a late answer for the previous app (its info or open) must not land on this one
+        // a late answer for the previous app (its info, open or stop) must not land on this one
         app = entry; info = ({}); infoStatus = ""; infoBusy = false; infoReq = -1; openReq = -1
-        mgr = ({}); mgrStatus = ""; mgrReq = -1; actReq = -1
+        resetMgr()
         if (entry.open === false) { infoStatus = qsTr("Settings cannot show or open this app: its ID (%1) has characters Settings does not accept. Open it from the app drawer.").arg(entry.id); return }
         infoBusy = true
         infoReq = actions.run("apps", ["info", entry.id])
@@ -62,12 +63,21 @@ ColumnLayout {
         if (fresh || !freshOk) partial = r.partial === true
         status = next.length ? "" : qsTr("No apps found.")
     }
+    // back from the app itself (Open, then return here): what runs may have changed
+    Connections {
+        target: Qt.application
+        function onStateChanged() {
+            if (Qt.application.state === Qt.ApplicationActive && page.app && page.app.open !== false && page.mgrReq === -1 && page.actReq === -1)
+                page.loadMgr()
+        }
+    }
     Connections {
         target: actions
         function onFinished(tool, r, id) {
             if (tool === "appmgr") {
-                if (id === page.mgrReq) { page.mgrBusy = false; if (r.error) page.mgrStatus = r.error; else page.mgr = r }
+                if (id === page.mgrReq) { page.mgrBusy = false; page.mgrReq = -1; if (r.error) page.mgrStatus = r.error; else page.mgr = r }
                 else if (id === page.actReq) {
+                    page.actReq = -1
                     page.mgrStatus = r.error ? r.error : r.stopped ? qsTr("Stopped.") : ""
                     page.loadMgr()
                 }
@@ -184,17 +194,17 @@ ColumnLayout {
                 SettingsButton {
                     objectName: "stopApp"
                     text: qsTr("Stop for this session")
-                    enabled: (page.mgr.units || []).length > 0
+                    enabled: (page.mgr.units || []).length > 0 && !page.mgrBusy && page.actReq === -1
                     Layout.fillWidth: true
                     onClicked: { page.mgrStatus = ""; page.actReq = actions.run("appmgr", ["stop", page.app.id]) }
                 }
                 SettingsLabel {
-                    visible: (page.mgr.units || []).length === 0
+                    visible: (page.mgr.units || []).length === 0 && page.mgrStatus === ""
                     text: qsTr("Not running in its own unit (or not running): nothing to stop.")
                     color: backend.muted; font.pixelSize: SettingsStyle.fontPx(13); wrapMode: Text.Wrap; Layout.fillWidth: true
                 }
             }
-            SettingsLabel { visible: page.mgrBusy; text: qsTr("Checking what can be done..."); color: backend.muted; Layout.fillWidth: true }
+            SettingsLabel { visible: page.mgrBusy; text: qsTr("Checking if it is running..."); color: backend.muted; Layout.fillWidth: true }
             SettingsLabel { objectName: "mgrStatus"; visible: page.mgrStatus !== ""; text: page.mgrStatus; color: backend.muted; font.pixelSize: SettingsStyle.fontPx(13); wrapMode: Text.Wrap; Layout.fillWidth: true }
             SettingsLabel {
                 visible: !page.infoBusy && page.info.id !== undefined

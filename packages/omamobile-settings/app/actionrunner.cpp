@@ -28,7 +28,7 @@ const QHash<QString, ToolLimits> &toolLimits() {
         {"accessibility", {}},
         // the Apps list can be up to 64 KiB (backends/apps.sh cuts it below that)
         {"apps", {2, 65536, 20000, {}, true}},
-        // appmgr: state reads pacman's database, stop waits for the app's units to end
+        // appmgr: state reads pacman's database, stop waits up to 25 s for the app's units to end
         {"appmgr", {2, 4096, 60000, {}, true}},
         {"services", {3, 4096, 50000, {}}}, // eight units to ask, and a start waits for its service
     };

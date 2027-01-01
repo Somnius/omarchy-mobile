@@ -42,7 +42,7 @@ private slots:
             QFile mgr(stubs(it.key()) + "/appmgr.sh");
             QVERIFY(mgr.open(QIODevice::WriteOnly));
             mgr.write("case $1 in\n"
-                      "  state) printf '{\"id\":\"%s\",\"name\":\"B\",\"package\":\"bpkg\",\"units\":[\"app-x-b-1.scope\"]}\\n' \"$2\" ;;\n"
+                      "  state) printf '{\"id\":\"%s\",\"name\":\"B\",\"package\":\"bpkg\",\"units\":[%s]}\\n' \"$2\" \"$([ -e \"${0%/*}/stopped\" ] || echo '\"app-x-b-1.scope\"')\" ;;\n"
                       "  stop) printf '%s\\n' \"$*\" > \"${0%/*}/stopped\"; printf '{\"ok\":true,\"stopped\":[\"app-x-b-1.scope\"]}\\n' ;;\n"
                       "  *) printf '{\"args\":\"%s\"}\\n' \"$*\" ;;\n"
                       "esac\n");
@@ -136,7 +136,7 @@ private slots:
         QCOMPARE(backend.rows().size(), 1);
         QCOMPARE(backend.rows().first().toMap()["id"].toString(), QString("apps"));
     }
-    void runnerTakesAppIdsOnlyForApps() {
+    void runnerTakesAppIdsForApps() {
         ActionRunner runner;
         runner.setBackendDir(stubs("on"));
         QSignalSpy done(&runner, &ActionRunner::finished);
@@ -155,7 +155,7 @@ private slots:
             else { QVERIFY(bad.contains(QString::number(id))); QCOMPARE(call.at(1).toMap().value("error").toString(), QString("bad argument")); }
         }
     }
-    void appsPageStopSendsStopAndShowsNoUninstall() {
+    void appsPageStopsTheApp() {
         ActionRunner runner;
         runner.setBackendDir(stubs("on"));
         Backend backend;
@@ -171,13 +171,15 @@ private slots:
         QFile::remove(stubs("on") + "/stopped");
         QMetaObject::invokeMethod(page.get(), "showApp", Q_ARG(QVariant, page->property("apps").toList().at(0)));
         QTRY_COMPARE(page->property("mgr").toMap().value("units").toList().size(), 1);
-        // no uninstall control at all: it waits for a PIN prompt for admin actions
-        QVERIFY(!page->findChild<QObject *>("uninstallApp"));
-        QVERIFY(!page->findChild<QObject *>("confirmUninstall"));
         QObject *stop = page->findChild<QObject *>("stopApp");
         QVERIFY(stop && stop->property("enabled").toBool());
         QMetaObject::invokeMethod(stop, "clicked");
+        QVERIFY(!stop->property("enabled").toBool()); // no second stop while the first one runs
         QTRY_COMPARE(page->property("mgrStatus").toString(), QString("Stopped."));
+        QVERIFY(!stop->property("enabled").toBool());
+        QTRY_VERIFY(!page->property("mgrBusy").toBool()); // asked again: nothing is left to stop
+        QCOMPARE(page->property("mgr").toMap().value("units").toList().size(), 0);
+        QVERIFY(!stop->property("enabled").toBool());
         QFile f(stubs("on") + "/stopped");
         QVERIFY(f.open(QIODevice::ReadOnly));
         QCOMPARE(QString::fromUtf8(f.readAll()).trimmed(), QString("stop org.a.B"));
@@ -190,8 +192,8 @@ private slots:
         QStringList bad;
         bad << QString::number(runner.run("appmgr", {"stop", "../x"}));
         bad << QString::number(runner.run("appmgr", {"stop", "a;b"}));
-        // only a verb and an ID: a third argument (the old uninstall's hash) is refused
-        const int tooMany = runner.run("appmgr", {"remove", "org.a.B", "00112233445566ff"});
+        // only a verb and an ID
+        const int tooMany = runner.run("appmgr", {"stop", "org.a.B", "x"});
         QTRY_COMPARE(done.count(), bad.size() + 2);
         for (const auto &call : done) {
             const int id = call.at(2).toInt();
@@ -238,10 +240,12 @@ private slots:
         const QVariant odd = QVariantMap{{"id", "My App"}, {"name", "My App"}, {"icon", ""}, {"open", false}};
         QMetaObject::invokeMethod(page.get(), "showApp", Q_ARG(QVariant, odd));
         QVERIFY(!page->property("infoBusy").toBool());
+        QVERIFY(!page->property("mgrBusy").toBool());
         QVERIFY(page->property("infoStatus").toString().contains("Open it from the app drawer"));
         QCOMPARE(page->property("infoReq").toInt(), -1);
         QTest::qWait(300);   // the earlier info answer arrives now
         QCOMPARE(page->property("info").toMap().value("package").toString(), QString());
+        QVERIFY(page->property("mgr").toMap().isEmpty());
         QVERIFY(page->property("infoStatus").toString().contains("Open it from the app drawer"));
     }
     void backLeavesAnAppsDetailFirst() {
@@ -777,7 +781,7 @@ private slots:
         QCOMPARE(backend.page(), QString("about"));
     }
 private:
-    // Stand-ins for backends/charge.sh, backends/accessibility.sh and backends/apps.sh, so no test reads a backend
+    // Stand-ins for backends/charge.sh, backends/accessibility.sh, backends/apps.sh and backends/appmgr.sh, so no test reads a backend
     // installed on the host: "on" answers like a phone with a declared charge limit and both Omarchy accessibility
     // commands, "off" like one with neither; both answer the same two apps.
     QString stubs(const QString &name) const { return m_stubs.filePath(name); }
