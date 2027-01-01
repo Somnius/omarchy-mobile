@@ -426,9 +426,12 @@ def provision_default_profile(client, apn, ip_type='ipv4v6'):
 # 150 ms and was followed within a second by three IND_REG_FAILED (LTE cause
 # 10, implicitly detached) and two IND_NTW_STATE_CHANGED; with this wait the
 # same indications came and went before the setup, and it succeeded. The wait ends after SETTLE_QUIET seconds without an
-# indication, or at SETTLE_LIMIT.
+# indication, or at SETTLE_LIMIT. Reports (physical channel, signal strength)
+# don't count: with the screen on the signal comes every second or so, and
+# every wait ran to the limit.
 SETTLE_QUIET = 3
 SETTLE_LIMIT = 20
+REPORTS = (0x0742, 0x0906)
 
 
 def keep_packet(packet):
@@ -470,7 +473,8 @@ def settle(client, label, on_event=None):
         if packet is None:
             continue
         seen += 1
-        last = time.monotonic()
+        if struct.unpack_from('<H', packet, 2)[0] not in REPORTS:
+            last = time.monotonic()
         keep_packet(packet)
         print(f'{label}: {describe(packet)}', flush=True)
         if on_event:
@@ -601,6 +605,17 @@ def deactivate(client, cid=None):
         client.request(0x061b, struct.pack('<i', owned['session']))
     state_path.unlink()
     response_path.unlink(missing_ok=True)
-    if calls - modem_owned_ids() != owned_ids():
-        raise RuntimeError('unexpected remaining data-call ownership')
+    # The release has happened (the CID is no longer listed, its record is
+    # gone). A list that still doesn't match sitd's records is about the
+    # other bearers: the network may keep a bearer of its own, or have ended
+    # the IMS bearer together with this one (#1170). Raising here turned
+    # every such release into a failed reconnect with a 15 s backoff; name
+    # the CIDs instead and leave them to the caller (the reconnect clears a
+    # stale IMS record, and activate() still refuses an unowned bearer).
+    listed = calls - modem_owned_ids()
+    owned = owned_ids()
+    if listed != owned:
+        print('owned data bearer released; the modem\'s list differs from sitd\'s records:',
+              'listed but not owned', sorted(listed - owned) or 'none',
+              'owned but not listed', sorted(owned - listed) or 'none', flush=True)
     print('owned data bearer deactivated', flush=True)

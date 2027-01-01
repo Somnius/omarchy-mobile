@@ -161,6 +161,26 @@ first=$(first_at)
 ((second - (first + 600) >= 5 && second - (first + 600) <= 8)) || fail "the second sleep comes 5 s after the resume (resumed at $((first + 600)), slept at $second)"
 grep -c 'resumed, woken by IRQ 145: 3 0 s2mpg12-pmic 0 Edge rtc-alarm0' "$t/out" >/dev/null || fail "the wake IRQ is logged by name"
 grep -c 'sleeping (dark resume, 5 s grace)' "$t/out" >/dev/null || fail "the second sleep is logged as a dark resume"
+# A wake by the Wi-Fi (the Saga's PCIe PME): back to sleep after the network grace (30 s), not 5 s.
+reset; printf ' 216:          1          0  GICv3 181 Level     PCIe PME, aerdrv, PCIe bwctrl\n' >>"$t/proc/interrupts"
+echo 216 >"$t/wake_irq"; watch 700
+[[ $(suspends) -ge 2 ]] || fail "a network wake sleeps again"
+second=$(sed -n 's/^systemctl suspend at //p' "$t/log" | sed -n 2p)
+first=$(first_at)
+((second - (first + 600) >= 30 && second - (first + 600) <= 33)) || fail "the sleep after a network wake comes 30 s after the resume (resumed at $((first + 600)), slept at $second)"
+grep -c 'sleeping (network wake, 30 s grace)' "$t/out" >/dev/null || fail "the sleep after a network wake is logged with its grace"
+grep -c '^omamobile-keys' "$t/log" >/dev/null && fail "a network wake doesn't light the screen"
+reset; printf ' 216:          1          0  GICv3 181 Level     PCIe PME, aerdrv, PCIe bwctrl\n' >>"$t/proc/interrupts"
+echo 216 >"$t/wake_irq"; watch 700 OMAMOBILE_SLEEP_NET_GRACE=12
+second=$(sed -n 's/^systemctl suspend at //p' "$t/log" | sed -n 2p)
+first=$(first_at)
+((second - (first + 600) >= 12 && second - (first + 600) <= 15)) || fail "OMAMOBILE_SLEEP_NET_GRACE sets the network grace (slept at $second)"
+# Bluetooth's wake line on the Pixels is called host_wake (hci_bcm): not Wi-Fi, the short grace.
+reset; printf ' 217:          1          0  gpa6   6 Edge      host_wake\n' >>"$t/proc/interrupts"
+echo 217 >"$t/wake_irq"; watch 700
+second=$(sed -n 's/^systemctl suspend at //p' "$t/log" | sed -n 2p)
+first=$(first_at)
+((second - (first + 600) >= 5 && second - (first + 600) <= 8)) || fail "a Bluetooth wake keeps the 5 s grace (resumed at $((first + 600)), slept at $second)"
 # A power-key wake lights the screen: no sleep after it.
 reset; printf 'echo 0 >"%s"; echo true >"%s"\n' "$t/sys/class/backlight/panel/bl_power" "$t/dpms" >"$t/on_resume"; watch 700
 [[ $(suspends) == 1 ]] || fail "a wake that lit the screen stays awake"
@@ -172,6 +192,30 @@ grep -c 'a power-key wake: lighting the lock screen' "$t/out" >/dev/null || fail
 # The Pixel 9a's device tree labels the key "Power", not KEY_POWER.
 reset; echo 59 >"$t/wake_irq"; printf 'echo 0 >"%s"; echo true >"%s"\n' "$t/sys/class/backlight/panel/bl_power" "$t/dpms" >"$t/on_resume"; watch 700
 grep -c '^omamobile-keys wake' "$t/log" >/dev/null || fail "a power-key wake labelled Power (the 9a) lights the PIN pad"
+# A MediaTek PMIC (mt6358-irq) chains mtk-pmic-keys and mt6397-rtc under one
+# parent wake IRQ: a wake that incremented mtk-pmic-keys lights the PIN pad,
+# while an RTC wake on the same parent IRQ stays dark.
+mtk_irqs() {
+  printf ' 160:         80          0  mt-eint     144 Level     mt6358-irq\n' >"$t/proc/interrupts"
+  printf ' 186:          0          0  mt6358-irq   64 Edge      mt6397-rtc\n' >>"$t/proc/interrupts"
+  printf ' 187:         %d          0  mt6358-irq   48 Edge      mtk-pmic-keys\n' "$1" >>"$t/proc/interrupts"
+}
+reset; mtk_irqs 8; echo 160 >"$t/wake_irq"
+printf 'sed -i "s/ 187: *8 / 187:          9 /" "%s"; echo 0 >"%s"; echo true >"%s"\n' "$t/proc/interrupts" "$t/sys/class/backlight/panel/bl_power" "$t/dpms" >"$t/on_resume"
+watch 700
+grep -c '^omamobile-keys wake' "$t/log" >/dev/null || fail "a chained mt6358-irq wake with mtk-pmic-keys incremented lights the PIN pad"
+reset; mtk_irqs 8; echo 160 >"$t/wake_irq"; watch 700
+grep -c '^omamobile-keys' "$t/log" >/dev/null && fail "a chained mt6358-irq wake without mtk-pmic-keys (e.g. RTC) stays dark"
+[[ $(suspends) -ge 2 ]] || fail "a dark mt6358-irq wake sleeps again after the grace"
+# If mtk-pmic-keys rises right before request() suspends (e.g. a power press
+# during the refusal checks), request() refreshes the baseline so a later
+# unchanged mt6358-irq (RTC) wake still stays dark.
+reset; mtk_irqs 8; echo 160 >"$t/wake_irq"
+fake ss 'sed -i "s/ 187: *8 / 187:          9 /" "$T/proc/interrupts"; cat "$T/ssh"'
+watch 700
+fake ss 'cat "$T/ssh"'
+grep -c '^omamobile-keys' "$t/log" >/dev/null && fail "an mtk-pmic-keys rise before request() does not make a later RTC mt6358-irq wake light the PIN pad"
+[[ $(suspends) -ge 2 ]] || fail "an RTC mt6358-irq wake after an awake power press still sleeps again"
 # A failed suspend is logged and retried no sooner than 30 s later.
 reset
 fake systemctl 'echo "systemctl $* at $(cat "$T/clock")" >>"$T/log"
@@ -181,7 +225,7 @@ watch 100
 grep -c 'the suspend failed (last failed device: 0000:01:00.0)' "$t/out" >/dev/null || fail "a failed suspend is logged with its device"
 mapfile -t ats < <(sed -n 's/^systemctl suspend at //p' "$t/log")
 ((${#ats[@]} >= 2 && ats[1] - ats[0] >= 30)) || fail "a failed request is retried after 30 s, not at every poll (${ats[*]})"
-echo "ok - sleepd: dark resumes sleep again after the grace, power-key wakes stay awake, failures are retried slowly"
+echo "ok - sleepd: dark resumes sleep again after the grace (longer after a network wake), power-key wakes stay awake, failures are retried slowly"
 
 # The power key: "now" ends the 30 s wait 2 s after the request.
 fake systemctl 'echo "systemctl $* at $(cat "$T/clock")" >>"$T/log"
@@ -255,4 +299,19 @@ reset; out=$(sleepd check) || fail "check: exit 0 when nothing stops sleep"
 echo true >"$t/dpms"; echo 0 >"$t/sys/class/backlight/panel/bl_power"
 out=$(sleepd check) && fail "check: exit 1 with the screen on"
 [[ $out == "not sleeping: the screen is on" ]] || fail "check names the reason ($out)"
-echo "ok - sleepd: check names what stops sleep"
+# A lit monitor's full Hyprland JSON has later false fields (vrr, disabled,
+# activelyTearing); screen_off must still reject it without invoking jq.
+: >"$t/jqcalls"
+real_jq=$(command -v jq)
+fake jq "echo x >>\"\$T/jqcalls\"; exec $(printf '%q' "$real_jq") \"\$@\""
+fake hyprctl '[[ $1 == monitors ]] && printf "[{\"name\":\"DSI-1\",\"dpmsStatus\": %s,\"vrr\": false,\"activelyTearing\": false,\"disabled\": false}]\n" "$(cat "$T/dpms")"'
+echo true >"$t/dpms"; echo 0 >"$t/sys/class/backlight/panel/bl_power"
+out=$(sleepd check) && fail "check: lit monitor with false vrr/disabled fields still refuses sleep"
+[[ $out == "not sleeping: the screen is on" ]] || fail "check: lit monitor reason ($out)"
+[[ ! -s $t/jqcalls ]] || fail "screen_off invoked jq on a lit monitor ($(wc -l <"$t/jqcalls") times)"
+echo false >"$t/dpms"
+out=$(sleepd check) || fail "check: DPMS-off monitor with full JSON allows sleep"
+[[ -s $t/jqcalls ]] || fail "screen_off still verifies DPMS-off JSON with jq"
+rm -f "$F/jq"
+fake hyprctl '[[ $1 == monitors ]] && printf "[{\"dpmsStatus\": %s}]\n" "$(cat "$T/dpms")"'
+echo "ok - sleepd: check names what stops sleep and skips jq on a lit monitor"

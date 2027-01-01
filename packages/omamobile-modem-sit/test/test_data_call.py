@@ -169,6 +169,25 @@ class LifecycleTests(unittest.TestCase):
                     self.response.unlink(missing_ok=True)
             self.assertEqual(handled, [sms], f'status {status}')
 
+    def test_signal_reports_do_not_prolong_the_wait(self):
+        # With the screen on, IND_SIGNAL_STRENGTH comes every second or so;
+        # nothing else for SETTLE_QUIET seconds is quiet.
+        clock = [0.]
+        def packet(ident):
+            return struct.pack('<BBHHxx', 2, 0, ident, 8 + 1) + b'\0'
+        modem = Modem()
+        for others, waited in (({}, 3), ({2: 0x070e}, 5)):
+            clock[0] = 0.
+            def next_indication(timeout=1):
+                clock[0] += 1
+                return packet(others.get(clock[0], 0x0906))
+            modem.next_indication = next_indication
+            handled = []
+            with patch.object(data_call, 'SETTLE_QUIET', 3), patch.object(data_call, 'SETTLE_LIMIT', 20), \
+                    patch('data_call.time.monotonic', side_effect=lambda: clock[0]), patch('builtins.print'):
+                data_call.settle(modem, 'after allowing data', handled.append)
+            self.assertEqual((clock[0], len(handled)), (waited, waited))
+
     def test_existing_ownership_prevents_setup(self):
         self.state.write_text('{}')
         modem = Modem()
@@ -230,6 +249,44 @@ class LifecycleTests(unittest.TestCase):
             data_call.deactivate(modem)
             self.assertEqual(modem.sent, sent)
             self.assertFalse(self.state.exists())
+
+    def test_deactivation_succeeds_when_other_bearers_differ(self):
+        # #1170: after the release, the modem lists a bearer sitd doesn't own
+        # (CID 3), or no longer lists the IMS bearer sitd still has a record
+        # for (CID 2). The release itself has happened: no error, the record
+        # and response are gone, and the log names the CIDs.
+        def listing(*cids):
+            payload = bytes([len(cids)])
+            for cid in cids:
+                record = bytearray(292)
+                record[2:4] = bytes([cid, 1])
+                payload += bytes(record)
+            return payload
+        self.device('rmnet0', '0x0')
+        ims_state, _ = data_call.paths(data_call.IMS_CID)
+        for listed, ims, expected in (((3,), False, 'listed but not owned [3] owned but not listed none'),
+                                      ((), True, 'listed but not owned none owned but not listed [2]')):
+            self.state.write_text(json.dumps({'cid': 1, 'session': 0}))
+            self.response.write_bytes(b'private')
+            if ims:
+                ims_state.write_text(json.dumps({'cid': 2, 'session': 0}))
+            modem = Modem()
+            request = modem.request
+            def after_release(ident, payload=b'', listed=listed, request=request, **kwargs):
+                if ident == 0x0602:
+                    return listing(*listed)
+                return request(ident, payload, **kwargs)
+            modem.request = after_release
+            with patch('builtins.print') as printed:
+                data_call.deactivate(modem)
+            lines = [' '.join(map(str, call.args)) for call in printed.call_args_list]
+            self.assertIn(expected, lines[0])
+            self.assertEqual(lines[-1], 'owned data bearer deactivated')
+            self.assertFalse(self.state.exists())
+            self.assertFalse(self.response.exists())
+            # The IMS record is the caller's to clear, not deactivate()'s.
+            self.assertEqual(ims_state.exists(), ims)
+            ims_state.unlink(missing_ok=True)
 
     def test_deactivation_is_refused_while_a_device_is_up(self):
         # rmnet<CID - 1>, or the device omamobile-sit-data recorded

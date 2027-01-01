@@ -6,13 +6,15 @@ On start it makes sure the AoC's sensor registry is loaded, as Android's sensor
 HAL does once per AoC boot (see usf.load_registry): the stock registry scripts
 (Google's files, installed from the phone's own vendor partition, never
 shipped), then this phone's factory calibration from persist:/sensors/registry,
-read with debugfs (read-only; persist is never mounted or written). The AoC
+read with debugfs (read-only; persist is never mounted or written), then the
+owner's own scripts from /etc/omamobile/sensors/registry, last so that they
+win (a replacement display's proximity thresholds, for one). The AoC
 then probes its physical sensors, which needs their supplies on
 (gs201_aoc_rails, loaded by omamobile-aoc-start before the firmware).
 
 A claim starts sampling on the AoC; the last release stops it.
 
-Streams (the gyroscope) differ from the UI sensors: every sample goes to the
+Streams (gyroscope, accelerometer) differ from the UI sensors: every sample goes to the
 proxy, with its timestamp moved from the AoC's clock to CLOCK_MONOTONIC
 (AocClock), so that a camera can line the samples up with its frames.
 """
@@ -30,6 +32,13 @@ import usf
 REGISTRY_DIRS = ('/usr/share/omamobile/sensors/registry',
                  '/usr/share/omamobile/sensors/registry/append')
 PERSIST_REGISTRY = '/sensors/registry'
+# The owner's registry scripts, loaded after the factory calibration: values
+# for this phone that neither Google's scripts nor persist have. A display
+# that isn't Google's lets more of the proximity sensor's own infrared back
+# into it (a 7 Pro with an aftermarket OLED read about 130 with nothing in
+# front, a hand about 870, against near/far thresholds of 50/30): its
+# thresholds go here.
+LOCAL_REGISTRY = os.environ.get('OMAMOBILE_SENSORS_LOCAL_REGISTRY', '/etc/omamobile/sensors/registry')
 # The AoC probes its physical sensors once, when the registry is loaded. On a
 # boot where the registry was loaded about a second after the AoC came up, the
 # LSM6DSV accelerometer (I3C) never appeared while the I2C sensors did; loaded
@@ -48,8 +57,11 @@ KINDS = {
     'proximity': (usf.SENSOR_PROX, 200_000_000, usf.RPT_ON_CHANGE, True),
     'compass': (SENSOR_ORIENTATION, 200_000_000, usf.RPT_CONTINUOUS, False),  # 5 Hz
 }
+# gesture -> USF sensor type: detectors the AoC runs by itself. Each reports once
+# and is then started again. They may wake the phone from sleep.
+GESTURES = {'pickup': 17, 'double-twist': 18}
 # kind -> USF sensor type, for the sample streams (all physical sensors).
-STREAMS = {'gyro': usf.SENSOR_GYRO}
+STREAMS = {'gyro': usf.SENSOR_GYRO, 'accel_stream': usf.SENSOR_ACCEL}
 CLIENT_ID = 0x4F4D5350   # "OMSP"
 # The AoC's clock and the kernel's boottime, read together by the kernel
 # (aoc.c: arch_timer_read_counter(), then ktime_get_boottime()).
@@ -260,7 +272,7 @@ class AocClock:
 
 
 def stream_samples(batch, clock):
-    """A compact gyroscope batch as [(monotonic ns, x, y, z)]."""
+    """A compact batch of a stream as [(monotonic ns, x, y, z)]."""
     return [(clock.to_monotonic(ts), vals[0], vals[1], vals[2])
             for ts, _acc, vals in batch['samples'] if len(vals) >= 3]
 
@@ -278,6 +290,8 @@ class UsfBackend:
         self._find_streams()
         self.has = {kind: kind in self.handles for kind in KINDS}
         self.has.update({kind: kind in self.stream_info for kind in STREAMS})
+        self.gestures = {name: h for name, stype in GESTURES.items()
+                         for h, info in sorted(self.infos.items(), reverse=True) if info['type'] == stype}
         self.clock = clock or AocClock(get_time=self._aoc_time)
         self.sampling = {}     # kind -> sampling id
         self.kind_of = {}      # sampling id -> kind
@@ -346,9 +360,16 @@ class UsfBackend:
         with tempfile.TemporaryDirectory() as cal:
             factory_calibration(cal)
             dirs = [d for d in REGISTRY_DIRS if os.path.isdir(d)] + [cal]
+            if os.path.isdir(LOCAL_REGISTRY):
+                dirs.append(LOCAL_REGISTRY)
             if not any(os.path.isdir(d) for d in REGISTRY_DIRS):
                 log('no sensor registry in /usr/share/omamobile/sensors/registry: only virtual sensors')
-            usf.load_registry(self.client, dirs, usf.device_cdt(), out=sys.stderr)
+            # The owner's own scripts are loaded softly: a hand-written file the
+            # AoC refuses is logged and skipped, so a typo in it can't stop the
+            # stock values and the calibration from loading (no sensors at all
+            # until a reboot). The stock dirs and the calibration still raise.
+            usf.load_registry(self.client, dirs, usf.device_cdt(), out=sys.stderr,
+                              optional_dirs=[LOCAL_REGISTRY])
 
     def _find_sensors(self):
         # The AoC probes its sensors asynchronously after the registry loads.
@@ -421,6 +442,33 @@ class UsfBackend:
         self._drain(self.client.events)
         self.client.events = []
 
+    def start_gesture(self, name):
+        info = self.infos[self.gestures[name]]
+        sid = self.client.start_sampling(self.gestures[name], info['min_period_ns'], 0,
+                                         rpt_mode=usf.RPT_ONE_SHOT, client_id=CLIENT_ID, non_wakeup=False)
+        self.sampling[name] = sid
+        self.kind_of[sid] = name
+        self._drain(self.client.events)
+        self.client.events = []
+
+    def stop_gesture(self, name):
+        sid = self.sampling.pop(name, None)
+        if sid is None:
+            return
+        self.kind_of.pop(sid, None)
+        try:
+            self.client.stop_sampling(self.gestures[name], sid)
+        except usf.UsfError as e:
+            log(f'stop {name}: {e}')
+        self._drain(self.client.events)
+        self.client.events = []
+
+    def _gesture_seen(self, name):
+        # A one-shot sampling is over once it has reported. Not started again
+        # from here: this may run inside another request's answer.
+        self.kind_of.pop(self.sampling.pop(name, None), None)
+        self.report(name, True)
+
     def _readable(self, fd, cond):
         self._drain(self.client.poll(0))
         return True
@@ -432,6 +480,9 @@ class UsfBackend:
             batch = item[1]
             kind = self.kind_of.get(batch['sampling_id'])
             if not kind or not batch['samples']:
+                continue
+            if kind in GESTURES:
+                self._gesture_seen(kind)
                 continue
             if kind in STREAMS:
                 self.report(kind, stream_samples(batch, self.clock))
