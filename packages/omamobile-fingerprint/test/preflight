@@ -524,6 +524,13 @@ pass "husky f2fs persist: one copy per start, recovery on the copy only, persist
 
 # husky: tdp.img written by our own run is recorded at stop or adopted
 # after an unclean one; written while no run had it, it is refused
+# Another value for the byte of file $1 at offset $2: the file is random, so a
+# fixed letter is there already once in 256 runs, and nothing would change.
+flip() {
+  local b
+  b=$(od -An -tu1 -j "$2" -N 1 "$1")
+  printf "\\x$(printf %02x $((b ^ 1)))" | dd of="$1" bs=1 seek="$2" conv=notrunc status=none
+}
 scribble() { head -c 4096 /dev/urandom | dd of="$S/tdp.img" conv=notrunc status=none; }
 rec() { awk -v n="$1" '$2 == n {print $1}' "$S/provenance"; }
 tprec=$(rec trusty_persist)
@@ -538,7 +545,7 @@ newboot; DEV=husky pf || { cat "$t/out"; fail "husky: tdp.img changed by our own
 f2fs_clean "own run"
 DEV=husky PFCMD=tdp-mark pf; scribble
 # a stale mark never covers a changed trusty_persist
-cp "$t/p/dev/sda8" "$t/sda8.keep"; chmod 0644 "$t/p/dev/sda8"; printf 'z' | dd of="$t/p/dev/sda8" bs=1 seek=9 conv=notrunc status=none
+cp "$t/p/dev/sda8" "$t/sda8.keep"; chmod 0644 "$t/p/dev/sda8"; flip "$t/p/dev/sda8" 9
 cp "$S/provenance" "$t/prov.keep"
 newboot; DEV=husky pf && fail "husky: a stale mark with a changed trusty_persist is refused"
 cmp -s "$S/provenance" "$t/prov.keep" && [[ -e $S/tdp-in-use ]] || fail "husky: that refusal leaves record and mark"
@@ -574,7 +581,7 @@ mkdir -p "$t/p/run/omamobile-fp"; : > "$marker"
 DEV=husky PFCMD="adopt-tdp --linux-wrote-it" pf && fail "husky: adopt-tdp refused after a run this boot"
 rm -f "$marker"
 DEV=tegu PFCMD="adopt-tdp --linux-wrote-it" pf && fail "adopt-tdp is husky only"
-rm -f "$t/sda8.keep"; cp "$t/p/dev/sda8" "$t/sda8.keep"; chmod 0644 "$t/p/dev/sda8"; printf 'y' | dd of="$t/p/dev/sda8" bs=1 seek=7 conv=notrunc status=none
+rm -f "$t/sda8.keep"; cp "$t/p/dev/sda8" "$t/sda8.keep"; chmod 0644 "$t/p/dev/sda8"; flip "$t/p/dev/sda8" 7
 DEV=husky PFCMD="adopt-tdp --linux-wrote-it" pf && fail "husky: adopt-tdp refuses a changed trusty_persist"
 cp "$t/sda8.keep" "$t/p/dev/sda8"; chmod 0444 "$t/p/dev/sda8"
 DEV=husky PFCMD="adopt-tdp --linux-wrote-it" pf || { cat "$t/out"; fail "husky: adopt-tdp adopts"; }
@@ -587,7 +594,7 @@ DEV=husky pf && fail "husky: a tdp.img written outside our runs is refused (agai
 [[ ! -e $marker ]] || fail "husky: no marker after the tdp.img refusal"
 f2fs_clean "changed tdp.img"
 cp "$t/tdp.orig" "$S/tdp.img"
-newboot; chmod 0644 "$t/p/dev/sda8"; printf 'x' | dd of="$t/p/dev/sda8" bs=1 seek=100 conv=notrunc status=none
+newboot; chmod 0644 "$t/p/dev/sda8"; flip "$t/p/dev/sda8" 100
 DEV=husky pf && fail "husky: a changed trusty_persist is refused"
 grep -c 'trusty_persist changed since the copy' "$t/out" >/dev/null || { cat "$t/out"; fail "husky: says trusty_persist changed"; }
 [[ ! -e $marker ]] || fail "husky: no marker after the refusal"
