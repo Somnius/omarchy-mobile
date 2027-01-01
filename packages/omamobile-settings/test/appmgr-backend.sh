@@ -83,7 +83,13 @@ echo "$*" >> "$PAC/dropped"
 for p in "$@"; do f=$PAC/plan.$p; [[ -f $PAC/dropplan.$p ]] && f=$PAC/dropplan.$p; [[ -f $f ]] || { sed -i "/^$p|/d" "$PAC/db"; continue; }; while read -r n _; do sed -i "/^$n|/d" "$PAC/db"; done < "$f"; done
 EOT
 printf '#!/bin/bash\nprintf "%%s\\n" base hyprland defpkg\n' > "$tmp/bin/omarchy-pkg-defaults"
-printf '#!/bin/bash\nsleep 1\n' > "$tmp/bin/toyapp"
+printf '#!/bin/bash\nsleep 1\n' | tee "$tmp/bin/toyapp" "$tmp/bin/office" > "$tmp/bin/viewer"
+# one package, two entries, one program; and an entry that runs another package's program
+entry "$S/applications/calc.desktop" $'Name=Calc\nExec=office --calc'
+entry "$S/applications/writer.desktop" $'Name=Writer\nExec=env A=1 "/usr/bin/office" --writer'
+entry "$S/applications/page.desktop" $'Name=Page\nExec=viewer https://example.org'
+printf '%s\n' "$S/applications/calc.desktop office-pkg" "$S/applications/writer.desktop office-pkg" "$tmp/bin/office office-pkg" \
+  "$S/applications/page.desktop page-pkg" "$tmp/bin/viewer viewer-pkg" >> "$P/owners"
 cat > "$tmp/bin/omarchy-webapp-remove" <<'EOT'
 #!/bin/bash
 [[ $OMARCHY_REMOVE_NOTIFY == false ]] || exit 1
@@ -96,10 +102,13 @@ args=("$@")
 if [[ $1 == --user ]]; then
   shift; [[ $1 == --no-ask-password ]] && shift
   case $1 in
-    list-units) awk '{print $1" loaded active running x"}' "$UNITS" ;;
+    list-units) [[ ! -e $PAC/down ]] || exit 1
+      [[ " $* " == *" --state=running app-*.scope app-*.service "* ]] || { echo "unexpected systemctl ${args[*]}" >&2; exit 1; }
+      awk '{print $1" loaded active running x"}' "$UNITS" ;;
     # the unit name through ENVIRON: awk -v would turn its \x2d into a dash
     show) if [[ $3 == ControlGroup ]]; then U=$5 awk '$1==ENVIRON["U"]{print $3}' "$UNITS"; else U=$5 awk '$1==ENVIRON["U"]{print $2}' "$UNITS"; fi ;;
-    stop) echo "$3" >> "$PAC/stopped"; grep -v "^$3 " "$UNITS" > "$UNITS.n"; mv "$UNITS.n" "$UNITS" ;;
+    stop) [[ ! -e $PAC/stuck ]] || exit 1
+      shift 2; for u; do echo "$u" >> "$PAC/stopped"; grep -v "^$u " "$UNITS" > "$UNITS.n"; mv "$UNITS.n" "$UNITS"; done ;;
     *) echo "unexpected systemctl ${args[*]}" >&2; exit 1 ;;
   esac
   exit 0
@@ -194,6 +203,20 @@ has "$(run stop org.test.Toy)" '"ok":true'
 [[ $(cat "$P/stopped") == $'app-Hyprland-toyapp-1a2b3c4d.scope\napp-Hyprland-org.test.Toy@5e6f.service' ]] || fail "stopped: $(cat "$P/stopped")"
 has "$(run stop org.test.Toy)" 'nothing to stop'
 has "$(run stop needed)" 'nothing to stop'
+# a program two entries share, or another package's program, never says which app runs; the ID still does
+printf '%s\n' 'app-Hyprland-office-aaaa1111.scope app-graphical.slice' 'app-Hyprland-viewer-aaaa2222.scope app-graphical.slice' \
+  'app-Hyprland-calc-aaaa3333.scope app-graphical.slice' > "$UNITS"
+has "$(run state calc)" '"units":["app-Hyprland-calc-aaaa3333.scope"]'
+has "$(run state page)" '"units":[]'
+# an entry the user added for the same program makes it shared
+printf '%s\n' 'app-Hyprland-toyapp-aaaa4444.scope app-graphical.slice' > "$UNITS"
+entry "$H/.local/share/applications/mine.desktop" $'Name=Mine\nExec=toyapp --mine'
+has "$(run state org.test.Toy)" '"units":[]'
+rm "$H/.local/share/applications/mine.desktop"
+has "$(run state org.test.Toy)" '"units":["app-Hyprland-toyapp-aaaa4444.scope"]'
+# systemd does not answer, or refuses: an error, not "nothing to stop" or "stopped"
+touch "$P/down"; has "$(run state org.test.Toy)" '"error":"could not ask systemd'; rm "$P/down"
+touch "$P/stuck"; has "$(run stop org.test.Toy)" '"error":"could not stop'; rm "$P/stuck"
 # started from the drawer: `uwsm-app -- gtk-launch ID.desktop` names the unit after gtk-launch; the entry in the process
 # environment (GIO_LAUNCHED_DESKTOP_FILE) says which app it is. Another app's gtk-launch unit is left alone.
 mkdir -p "$tmp/cg/a" "$tmp/cg/b" "$tmp/proc/101" "$tmp/proc/202"

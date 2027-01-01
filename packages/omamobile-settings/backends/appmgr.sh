@@ -6,11 +6,12 @@
 #                                   "reinstall"}
 #       kind: package (pacman), webapp / tui (Omarchy's web app and TUI launchers), user (a launcher in your folder),
 #       other (Flatpak and the rest: not removed here)
-#   appmgr.sh stop ID              systemctl --user stop of the app's own units (app*.slice, its ID or command in the name);
+#   appmgr.sh stop ID              systemctl --user stop of the app's own units in app*.slice;
 #                                  never by process name, never anything outside app*.slice
 #   appmgr.sh remove ID HASH       uninstalls; HASH is state's "hash", the target list the user confirmed. Answers
 #                                  "ok", and "warning" when the app is gone but not all of it went as shown
 # The unit keys are the names systemd gives the app's units (app-<launcher>-<KEY>-<random>.scope or app-<launcher>-<KEY>@<random>.service).
+# KEY is the app's ID or its own command. Apps from the drawer have gtk-launch there: the process environment names them.
 # Uninstall reuses Omarchy's own scripts, as omarchy-remove-launcher-entry dispatches: a web app goes through
 # omarchy-webapp-remove, a TUI through omarchy-tui-remove, a pacman package through omarchy-pkg-drop in the root helper
 # (omamobile-app-remove@PKG:HASH.service, after app-guard allows it; see libexec/app-remove), a launcher in your own
@@ -54,20 +55,43 @@ elif $own && [[ $exec_line =~ (^|[[:space:]])(\$TERMINAL|xdg-terminal-exec)[[:sp
 elif $own; then kind=user
 elif [[ -n $pkg ]]; then kind=package; fi
 
+# another entry (a different ID) in the folders apps.sh lists has this command anywhere on its Exec line
+shared_cmd() {
+  local d f o files dirs
+  IFS=: read -ra dirs <<< "${XDG_DATA_HOME:-${HOME:-/nonexistent}/.local/share}:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:${HOME:-/nonexistent}/.nix-profile/share"
+  for d in "${dirs[@]}"; do
+    [[ -n $d && -d $d/applications ]] || continue
+    d=$d/applications
+    # an error while reading counts as shared: Stop then offers less, never the wrong app
+    files=$(find -H "$d" -name '*.desktop' -xtype f -readable -exec awk -v c="$1" '
+      FNR == 1 { s = 0 } /^\[/ { s = ($0 ~ /^\[Desktop Entry\]/) }
+      s && /^Exec=/ { l = substr($0, 6); gsub(/["\047]/, " ", l); n = split(l, w, /[ \t\r]+/)
+        for (i = 1; i <= n; i++) { sub(/.*\//, "", w[i]); if (w[i] == c) { print FILENAME; break } } }' {} +) || return 0
+    while IFS= read -r f; do
+      [[ -n $f ]] || continue
+      o=${f#"$d"/}; o=${o%.desktop}
+      [[ ${o//\//-} == "$id" ]] || return 0
+    done <<< "$files"
+  done
+  return 1
+}
+
 # unit keys: the ID, and the command's name when it is the app's own (not a shell or a launcher)
 keys=("$(systemd-escape -- "$id")")
 cmd=${exec_line%% *}; cmd=${cmd##*/}
 case $cmd in '' | sh | bash | env | flatpak | uwsm | uwsm-app | app2unit | omamobile-launch | xdg-terminal-exec | *omarchy*) ;;
-  *) # only when the command is the app's own program: the same package owns it (never a browser, interpreter or terminal
-     # some other app shares)
+  *) # only when the command is the app's own program: the same package owns it, and no other entry runs it (two entries
+     # of one package can share a program, and its name then doesn't say which of them is running)
      if [[ $cmd =~ ^[A-Za-z0-9._+-]{1,64}$ && -n $pkg ]] && cp=$(command -v -- "$cmd" 2>/dev/null) \
-        && [[ $(timeout 5 pacman -Qqo -- "$cp" 2>/dev/null | sed -n 1p) == "$pkg" ]]; then
+        && [[ $(timeout 5 pacman -Qqo -- "$cp" 2>/dev/null | sed -n 1p) == "$pkg" ]] && ! shared_cmd "$cmd"; then
        keys+=("$(systemd-escape -- "$cmd")")
      fi ;; esac
 # running units of this app: under app*.slice, and named app-<launcher>-<key>-<hex>.scope or app-<launcher>-<key>@<x>.service
 app_units() {
-  local u k mid hit
-  sctl list-units --plain --no-legend --state=running 'app-*.scope' 'app-*.service' 2>/dev/null | awk '{print $1}' | while read -r u; do
+  local u k mid hit list
+  list=$(sctl list-units --plain --no-legend --state=running 'app-*.scope' 'app-*.service' 2>/dev/null) || return 1
+  while read -r u _; do
+    [[ -n $u ]] || continue
     hit=0 mid=''
     if [[ $u =~ ^app-[^-]+-(.+)-[[:alnum:]]+\.scope$ || $u =~ ^app-[^-]+-(.+)@[^@]*\.service$ ]]; then
       mid=${BASH_REMATCH[1]}
@@ -79,7 +103,8 @@ app_units() {
     ((hit)) || { [[ ${mid:-} == 'gtk\x2dlaunch' ]] && [[ $(launched_id "$u") == "$id" ]] && hit=1; }
     ((hit)) || continue
     [[ $(sctl show -P Slice -- "$u" 2>/dev/null) == app*.slice ]] && echo "$u"
-  done
+  done <<< "$list"
+  return 0
 }
 # the desktop ID gtk-launch recorded for a unit's processes (folded as apps.sh folds IDs), or nothing
 launched_id() {
@@ -98,7 +123,7 @@ launched_id() {
       done <"${OMAMOBILE_APPMGR_PROC:-/proc}/$p/environ"; } 2>/dev/null
     [[ $fp == "$p" && $f == */applications/*.desktop ]] || continue
     f=${f#*/applications/}; f=${f%.desktop}; f=${f//\//-}
-    # two different apps in one unit: ambiguous, so none (never stop or freeze on a guess)
+    # two different apps in one unit: ambiguous, so none (never stop on a guess)
     [[ -n ${found:-} && $found != "$f" ]] && return 0
     found=$f
   done <"$procs"
@@ -106,10 +131,15 @@ launched_id() {
   return 0
 }
 
+found_units=''
+[[ $verb == remove ]] || found_units=$(app_units) || fail "could not ask systemd which apps are running"
+units=(); [[ -z $found_units ]] || mapfile -t units <<< "$found_units"
 if [[ $verb == stop ]]; then
-  mapfile -t units < <(app_units)
   ((${#units[@]})) || fail "the app is not running in its own unit: nothing to stop"
-  for u in "${units[@]}"; do sctl stop -- "$u" >/dev/null 2>&1 || fail "could not stop $(esc "$u")"; done
+  # all units in one call, and less time than the runner gives this script
+  rc=0; timeout -k 1 25 systemctl --user --no-ask-password stop -- "${units[@]}" >/dev/null 2>&1 || rc=$?
+  ((rc != 124 && rc != 137)) || fail "the app is still closing"
+  ((rc == 0)) || fail "could not stop the app"
   printf '{"ok":true,"stopped":%s}\n' "$(jarr "${units[@]}")"
   exit 0
 fi
@@ -163,7 +193,6 @@ case $kind in
 esac
 
 if [[ $verb == state ]]; then
-  mapfile -t units < <(app_units)
   printf '{"id":%s,"name":%s,"kind":"%s","package":%s,"units":%s,"removable":%s,"why":%s,"targets":[%s],"required_by":%s,"optional_for":%s,"hash":"%s","reinstall":%s}\n' \
     "$(js "$id")" "$(js "$name")" "$kind" "$(js "$pkg")" "$(jarr "${units[@]}")" "$removable" "$(js "$why")" \
     "$targets_json" "$(js "$reqby")" "$(js "$optfor")" "$hash" "$(js "$reinstall")"

@@ -42,8 +42,9 @@ private slots:
             QFile mgr(stubs(it.key()) + "/appmgr.sh");
             QVERIFY(mgr.open(QIODevice::WriteOnly));
             mgr.write("case $1 in\n"
-                      "  state) printf '{\"id\":\"%s\",\"kind\":\"package\",\"package\":\"bpkg\",\"units\":[],\"removable\":true,\"why\":\"\",\"targets\":[{\"name\":\"bpkg\",\"version\":\"1-1\",\"protected\":false,\"why\":\"\"}],\"required_by\":\"\",\"optional_for\":\"\",\"hash\":\"00112233445566ff\",\"reinstall\":\"sudo pacman -S bpkg\"}\\n' \"$2\" ;;\n"
+                      "  state) printf '{\"id\":\"%s\",\"kind\":\"package\",\"package\":\"bpkg\",\"units\":[%s],\"removable\":true,\"why\":\"\",\"targets\":[{\"name\":\"bpkg\",\"version\":\"1-1\",\"protected\":false,\"why\":\"\"}],\"required_by\":\"\",\"optional_for\":\"\",\"hash\":\"00112233445566ff\",\"reinstall\":\"sudo pacman -S bpkg\"}\\n' \"$2\" \"$([ -e \"${0%/*}/stopped\" ] || echo '\"app-x-b-1.scope\"')\" ;;\n"
                       "  remove) printf '%s\\n' \"$*\" > \"${0%/*}/removed\"; printf '{\"ok\":true,\"kind\":\"package\",\"reinstall\":\"sudo pacman -S bpkg\"}\\n' ;;\n"
+                      "  stop) printf '%s\\n' \"$*\" > \"${0%/*}/stopped\"; printf '{\"ok\":true,\"stopped\":[\"app-x-b-1.scope\"]}\\n' ;;\n"
                       "  *) printf '{\"args\":\"%s\"}\\n' \"$*\" ;;\n"
                       "esac\n");
             QFile a(stubs(it.key()) + "/accessibility.sh");
@@ -51,6 +52,20 @@ private slots:
             a.write(it.key() == "on"
                 ? "printf '%s\\n' '{\"text\":{\"available\":true,\"size\":14,\"sizes\":[12,14,16,18]},\"animations\":{\"available\":true,\"on\":false}}'\n"
                 : "printf '%s\\n' '{\"text\":{\"available\":false},\"animations\":{\"available\":false}}'\n");
+        }
+        // "all": every section of the Accessibility page
+        QVERIFY(QDir(m_stubs.path()).mkpath("all"));
+        QFile all(stubs("all") + "/accessibility.sh");
+        QVERIFY(all.open(QIODevice::WriteOnly));
+        all.write("printf '%s\\n' '{\"text\":{\"available\":true,\"size\":14,\"sizes\":[12,14,16,18]},\"animations\":{\"available\":true,\"on\":false},\"longpress\":{\"available\":true,\"on\":true}}'\n");
+        // a phone whose Bluetooth service crashed; `start` brings it back, except in "off", where it fails again
+        for (const char *dir : {"on", "off"}) {
+            QFile v(stubs(dir) + "/services.sh");
+            QVERIFY(v.open(QIODevice::WriteOnly));
+            const QByteArray down = R"({"id":"network","state":"ok","restarts":0,"fix":""},{"id":"bluetooth","state":"failed","restarts":0,"fix":"start"})";
+            const QByteArray up = R"({"id":"network","state":"ok","restarts":0,"fix":""},{"id":"bluetooth","state":"ok","restarts":0,"fix":""})";
+            v.write("case $1 in start) printf '%s\\n' '{\"services\":[" + (dir == QByteArray("on") ? up + "]}" : down + "],\"error\":\"it did not start\"}")
+                    + "' ;; *) printf '%s\\n' '{\"services\":[" + down + "]}' ;; esac\n");
         }
         // "rec": a charger that starts with no limit, takes every set, and logs each call's arguments
         QVERIFY(QDir(m_stubs.path()).mkpath("rec"));
@@ -63,22 +78,22 @@ private slots:
     void probeShowsTheBatteryRowOnlyWhenTheBackendSaysAvailable() {
         Backend on;
         on.setBackendDir(stubs("on"));
-        QCOMPARE(on.rows().size(), 4);
-        QTRY_COMPARE(on.rows().size(), 5);
+        QCOMPARE(on.rows().size(), 5);
+        QTRY_COMPARE(on.rows().size(), 6);
         Backend off;
         off.setBackendDir(stubs("off"));
         off.setToolAvailable("charge", true);
-        QTRY_COMPARE(off.rows().size(), 4); // the probe's answer clears it
+        QTRY_COMPARE(off.rows().size(), 5); // the probe's answer clears it
     }
     void navigationRejectsUnknownAndHiddenActions() {
         Backend backend;
         backend.setBackendDir(stubs("off"));
         QVERIFY(backend.catalogProblems().isEmpty());
-        QCOMPARE(backend.rows().size(), 4); // the Battery row waits for the charge backend, absent here
+        QCOMPARE(backend.rows().size(), 5); // the Battery row waits for the charge backend, absent here
         backend.setToolAvailable("charge", true);
-        QCOMPARE(backend.rows().size(), 5);
+        QCOMPARE(backend.rows().size(), 6);
         backend.setToolAvailable("charge", false);
-        QCOMPARE(backend.rows().size(), 4);
+        QCOMPARE(backend.rows().size(), 5);
         QVERIFY(!backend.navigate("recording"));
         backend.activate("arbitrary-command");
         QCOMPARE(backend.page(), QString("root"));
@@ -122,7 +137,7 @@ private slots:
         QCOMPARE(backend.rows().size(), 1);
         QCOMPARE(backend.rows().first().toMap()["id"].toString(), QString("apps"));
     }
-    void runnerTakesAppIdsOnlyForApps() {
+    void runnerTakesAppIdsForApps() {
         ActionRunner runner;
         runner.setBackendDir(stubs("on"));
         QSignalSpy done(&runner, &ActionRunner::finished);
@@ -250,12 +265,49 @@ private slots:
         QTRY_VERIFY(!question->property("opened").toBool());
         QVERIFY(page->property("canGoBack").toBool());   // still on the app's page
     }
+    void appsPageStopsTheApp() {
+        ActionRunner runner;
+        runner.setBackendDir(stubs("on"));
+        Backend backend;
+        backend.setBackendDir(stubs("off"));
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("actions", &runner);
+        engine.addImageProvider(QStringLiteral("appicon"), new AppIconProvider);
+        QQmlComponent component(&engine, QUrl("qrc:/AppsPage.qml"));
+        std::unique_ptr<QObject> page(component.create());
+        QVERIFY2(page, qPrintable(component.errorString()));
+        QTRY_VERIFY(!page->property("scanning").toBool());
+        QFile::remove(stubs("on") + "/stopped");
+        QMetaObject::invokeMethod(page.get(), "showApp", Q_ARG(QVariant, page->property("apps").toList().at(0)));
+        QTRY_COMPARE(page->property("mgr").toMap().value("units").toList().size(), 1);
+        QObject *stop = page->findChild<QObject *>("stopApp");
+        QVERIFY(stop && stop->property("enabled").toBool());
+        QMetaObject::invokeMethod(stop, "clicked");
+        QVERIFY(!stop->property("enabled").toBool()); // no second stop while the first one runs
+        QTRY_COMPARE(page->property("mgrStatus").toString(), QString("Stopped."));
+        QVERIFY(!stop->property("enabled").toBool());
+        QTRY_VERIFY(!page->property("mgrBusy").toBool()); // asked again: nothing is left to stop
+        QCOMPARE(page->property("mgr").toMap().value("units").toList().size(), 0);
+        QVERIFY(!stop->property("enabled").toBool());
+        QCOMPARE(page->property("mgrStatus").toString(), QString("Stopped."));
+        QFile f(stubs("on") + "/stopped");
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(QString::fromUtf8(f.readAll()).trimmed(), QString("stop org.a.B"));
+        // the app was opened again: coming back to the page asks again and "Stopped." goes away
+        QVERIFY(QFile::remove(stubs("on") + "/stopped"));
+        QMetaObject::invokeMethod(page.get(), "refreshMgr");
+        QCOMPARE(page->property("mgrStatus").toString(), QString());
+        QTRY_VERIFY(stop->property("enabled").toBool());
+    }
     void runnerTakesAppmgrArguments() {
         ActionRunner runner;
         runner.setBackendDir(stubs("on"));
         QSignalSpy done(&runner, &ActionRunner::finished);
         const int ok = runner.run("appmgr", {"stop", "org.a.B"});
         QStringList bad;
+        bad << QString::number(runner.run("appmgr", {"stop", "../x"}));
+        bad << QString::number(runner.run("appmgr", {"stop", "a;b"}));
         bad << QString::number(runner.run("appmgr", {"remove", "../x", "00112233445566ff"}));
         bad << QString::number(runner.run("appmgr", {"remove", "org.a.B", "0011223344556677ff"}));  // 18 digits
         bad << QString::number(runner.run("appmgr", {"remove", "org.a.B", "a;b"}));
@@ -263,7 +315,7 @@ private slots:
         QTRY_COMPARE(done.count(), bad.size() + 2);
         for (const auto &call : done) {
             const int id = call.at(2).toInt();
-            if (id == ok) QCOMPARE(call.at(1).toMap().value("args").toString(), QString("stop org.a.B"));
+            if (id == ok) QCOMPARE(call.at(1).toMap().value("ok").toBool(), true);
             else if (id == tooMany) QCOMPARE(call.at(1).toMap().value("error").toString(), QString("unknown action"));
             else { QVERIFY(bad.contains(QString::number(id))); QCOMPARE(call.at(1).toMap().value("error").toString(), QString("bad argument")); }
         }
@@ -306,10 +358,12 @@ private slots:
         const QVariant odd = QVariantMap{{"id", "My App"}, {"name", "My App"}, {"icon", ""}, {"open", false}};
         QMetaObject::invokeMethod(page.get(), "showApp", Q_ARG(QVariant, odd));
         QVERIFY(!page->property("infoBusy").toBool());
+        QVERIFY(!page->property("mgrBusy").toBool());
         QVERIFY(page->property("infoStatus").toString().contains("Open it from the app drawer"));
         QCOMPARE(page->property("infoReq").toInt(), -1);
         QTest::qWait(300);   // the earlier info answer arrives now
         QCOMPARE(page->property("info").toMap().value("package").toString(), QString());
+        QVERIFY(page->property("mgr").toMap().isEmpty());
         QVERIFY(page->property("infoStatus").toString().contains("Open it from the app drawer"));
     }
     void backLeavesAnAppsDetailFirst() {
@@ -375,6 +429,76 @@ private slots:
             QCOMPARE(page->property("textSize").toInt(), 14);
             QCOMPARE(page->property("anim").toString(), QString("off"));
         }
+    }
+    void accessibilityPageScrollsToItsLastButtons() {
+        ActionRunner runner;
+        runner.setBackendDir(stubs("all"));
+        Backend backend; // outlives the engine: the style singleton reads it until the engine goes
+        backend.setBackendDir(stubs("all"));
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("actions", &runner);
+        QQmlComponent component(&engine, QUrl("qrc:/AccessibilityPage.qml"));
+        QQuickWindow window;
+        window.resize(900, 236); // about what a phone in landscape leaves for a page
+        std::unique_ptr<QObject> object(component.create());
+        auto *page = qobject_cast<QQuickItem *>(object.get());
+        QVERIFY2(page, qPrintable(component.errorString()));
+        page->setParentItem(window.contentItem());
+        page->setSize(window.size());
+        window.show();
+        QTRY_VERIFY(page->property("lpAvailable").toBool());
+        // the lower edge of the lowest button, in the page's coordinates
+        std::function<qreal(QQuickItem *)> lowest = [&](QQuickItem *at) {
+            qreal edge = at->isVisible() && at->property("visualState").isValid() ? at->mapRectToItem(page, at->boundingRect()).bottom() : 0;
+            for (auto *child : at->childItems())
+                edge = qMax(edge, lowest(child));
+            return edge;
+        };
+        QTRY_VERIFY(lowest(page) > page->height()); // too high for the screen, or this shows nothing
+        auto *flick = page->property("contentItem").value<QQuickItem *>();
+        QVERIFY2(flick, "the page has nothing that scrolls");
+        QTRY_VERIFY(flick->property("contentHeight").toReal() > page->height());
+        flick->setProperty("contentY", flick->property("contentHeight").toReal() - page->height());
+        QTRY_VERIFY(lowest(page) <= page->height());
+        QCOMPARE(flick->property("contentWidth").toReal(), page->property("availableWidth").toReal());
+        // a change that fails says so at the top: the page goes there; a failed refresh doesn't move it
+        const auto answer = [&](bool set) {
+            page->setProperty("setting", set);
+            QMetaObject::invokeMethod(page, "apply", Q_ARG(QVariant, QVariant(QVariantMap{{"error", "no"}})));
+            return flick->property("contentY").toReal();
+        };
+        QVERIFY(answer(false) > 0);
+        QCOMPARE(answer(true), 0.0);
+    }
+    void servicesPageStartsACrashedService_data() {
+        QTest::addColumn<QString>("stub");
+        QTest::newRow("comes back") << "on";
+        QTest::newRow("fails again") << "off";
+    }
+    void servicesPageStartsACrashedService() {
+        QFETCH(QString, stub);
+        ActionRunner runner;
+        runner.setBackendDir(stubs(stub));
+        Backend backend; // outlives the engine: the style singleton reads it until the engine goes
+        backend.setBackendDir(stubs(stub));
+        QQmlEngine engine;
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("actions", &runner);
+        QQmlComponent component(&engine, QUrl("qrc:/ServicesPage.qml"));
+        std::unique_ptr<QObject> page(component.create());
+        QVERIFY2(page, qPrintable(component.errorString()));
+        QTRY_VERIFY(!page->property("busy").toBool());
+        QCOMPARE(page->property("status").toString(), QString("Needs attention: Bluetooth"));
+        QVERIFY(QMetaObject::invokeMethod(page.get(), "start", Q_ARG(QVariant, QString("bluetooth"))));
+        QCOMPARE(page->property("starting").toString(), QString("bluetooth"));
+        QTRY_COMPARE(page->property("starting").toString(), QString());
+        const QString after = stub == "on" ? "Everything that is on is running." : "Bluetooth: it did not start.";
+        QCOMPARE(page->property("status").toString(), after);
+        // a refresh keeps the error of a failed start on screen
+        QVERIFY(QMetaObject::invokeMethod(page.get(), "refresh"));
+        QTRY_VERIFY(!page->property("busy").toBool());
+        QCOMPARE(page->property("status").toString(), stub == "on" ? QString("Needs attention: Bluetooth") : after);
     }
     void runnerKnowsChargeAndRejectsOthers() {
         ActionRunner runner;
@@ -775,7 +899,7 @@ private slots:
         QCOMPARE(backend.page(), QString("about"));
     }
 private:
-    // Stand-ins for backends/charge.sh, backends/accessibility.sh and backends/apps.sh, so no test reads a backend
+    // Stand-ins for backends/charge.sh, backends/accessibility.sh, backends/apps.sh and backends/appmgr.sh, so no test reads a backend
     // installed on the host: "on" answers like a phone with a declared charge limit and both Omarchy accessibility
     // commands, "off" like one with neither; both answer the same two apps.
     QString stubs(const QString &name) const { return m_stubs.filePath(name); }

@@ -28,10 +28,11 @@ const QHash<QString, ToolLimits> &toolLimits() {
         {"accessibility", {}},
         // the Apps list can be up to 64 KiB (backends/apps.sh cuts it below that)
         {"apps", {2, 65536, 20000, {}, true}},
-        // appmgr: state runs pacman's dry run and lists every package that would go, stop waits for the app's units to
-        // end. remove: the checks before (up to about 60 s), systemctl start (cut at 350 s: systemd's 25 s for the PIN
+        // appmgr: state runs pacman's dry run and lists every package that would go, stop waits up to 25 s for the
+        // app's units to end. remove: the checks before (up to about 60 s), systemctl start (cut at 350 s: systemd's 25 s for the PIN
         // and the unit's 320 s limit), the checks after (up to about 25 s): 480 s
         {"appmgr", {3, 65536, 60000, {{"remove", 480000}}, true}},
+        {"services", {3, 4096, 50000, {}}}, // eight units to ask, and a start waits for its service
     };
     return table;
 }
