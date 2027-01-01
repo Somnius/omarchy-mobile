@@ -438,11 +438,25 @@ assert_absent '^MESA_LOADER_DRIVER_OVERRIDE=' "$out"
 assert_absent '^QT_QUICK_BACKEND=' "$out"
 test ! -e "$tmp/runtime/laguna-hyprland-gpu-fallback"
 
-# 12. Chromium flags live in /etc/chromium-flags.conf (not a /usr/local/bin wrapper).
-[[ ! -e $pkg_dir/bin/chromium ]]
-for flag in --use-gl=angle --use-angle=gles '--disable-features=Vulkan,UseSkiaGraphite' --disable-gpu-rasterization --ignore-gpu-blocklist; do
-  grep -qxF -- "$flag" "$pkg_dir/etc/chromium-flags.conf"
-done
+# 12. Chromium flags live in uwsm/env.d CHROMIUM_USER_FLAGS (no /etc/chromium-flags.conf
+#     or /usr/local/bin wrapper), and laguna-graphics-start runs with env -i (no HOME).
+[[ ! -e $pkg_dir/bin/chromium && ! -e $pkg_dir/etc/chromium-flags.conf ]]
+cat > "$tmp/env-bootstrap" <<'EOF'
+: "$HOME"
+EOF
+env -i PATH="$tmp/bin:$PATH" \
+  XDG_RUNTIME_DIR="$tmp/runtime" \
+  LAGUNA_ENV_BOOTSTRAP="$tmp/env-bootstrap" \
+  LAGUNA_DRI_DEV_DIR="$tmp/dev/dri" \
+  LAGUNA_SYS_DRM_DIR="$tmp/sys/class/drm" \
+  LAGUNA_DRI_LIB_DIR="$tmp/usr/lib/dri" \
+  LAGUNA_RENDER_STATE_DIR="$tmp/runtime" \
+  LAGUNA_USER_FALLBACK_FILE="$tmp/nonexistent-user-fallback" \
+  LAGUNA_SYSTEM_FALLBACK_FILE="$tmp/nonexistent-system-fallback" \
+  "$script" --write-env "$tmp/nohome-graphics.env" >/dev/null
+grep -q '^export LAGUNA_RENDER_MODE=' "$tmp/nohome-graphics.env"
+grep -q 'systemd-modules-load.service' "$pkg_dir/vendor/systemd/system/powervr-bind.service"
+grep -q 'ConditionPathExists=/sys/bus/platform/drivers/powervr/bind' "$pkg_dir/vendor/systemd/system/powervr-bind.service"
 
 # 13. Sleep drop-in, PKGBUILD metadata, descriptor & mustang parity checks.
 sleepconf=$pkg_dir/vendor/systemd/sleep.conf.d/10-omamobile.conf
@@ -452,7 +466,7 @@ for line in SuspendState=freeze MemorySleepMode=s2idle AllowHibernation=no Allow
 done
 grep -q 'omamobile-keyring' "$pkg_dir/PKGBUILD"
 grep -q '^install=omamobile-device-rango.install$' "$pkg_dir/PKGBUILD"
-grep -q 'etc/chromium-flags.conf' "$pkg_dir/PKGBUILD"
+! grep -q 'etc/chromium-flags.conf' "$pkg_dir/PKGBUILD" || exit 1
 if [[ -f $pkg_dir/../../device/rango/device.conf ]]; then
   cmp -s "$pkg_dir/device.conf" "$pkg_dir/../../device/rango/device.conf"
 fi
@@ -466,7 +480,6 @@ if [[ -f $pkg_dir/../omamobile-device-mustang/src/reboot-to.c ]]; then
     bin/omamobile-thermal-charger-guard \
     bin/omamobile-wlan-mac \
     uwsm/env.d/20-omamobile-laguna-graphics \
-    etc/chromium-flags.conf \
     etc/omamobile-mirrorlist \
     vendor/systemd/sleep.conf.d/10-omamobile.conf \
     vendor/systemd/system.conf.d/10-omamobile-reboot-watchdog.conf \
@@ -505,7 +518,6 @@ for req in \
   usr/lib/omamobile-device-rango/laguna-graphics-start \
   usr/lib/omamobile-device-rango/rango-lid-state \
   usr/share/uwsm/env.d/20-omamobile-laguna-graphics \
-  etc/chromium-flags.conf \
   etc/pacman.d/omamobile-mirrorlist \
   usr/lib/modules-load.d/laguna-rango.conf \
   usr/lib/udev/rules.d/10-omamobile-storage.rules \
@@ -538,6 +550,7 @@ done
 grep -qx 'brcmfmac' "$tmp/stage/usr/lib/modules-load.d/laguna-rango.conf"
 assert_absent '^hci_lga_aoc$' "$tmp/stage/usr/lib/modules-load.d/laguna-rango.conf"
 grep -q 'DRIVERS=="google-lga-aoc"' "$tmp/stage/usr/lib/udev/rules.d/80-omamobile-bt-addr.rules"
+grep -c '^ACTION=="add", SUBSYSTEM=="bluetooth", KERNEL=="hci\[0-9\]\*", ENV{DEVTYPE}=="host", .*omamobile-bt-addr@%k\.service"$' "$tmp/stage/usr/lib/udev/rules.d/80-omamobile-bt-addr.rules" >/dev/null
 grep -q 'ATTR{power/autosuspend_delay_ms}="1000"' "$tmp/stage/usr/lib/udev/rules.d/65-laguna-powervr-pm.rules"
 grep -q 'KERNEL=="sd\[a-e\]", MODE="0000"' "$tmp/stage/usr/lib/udev/rules.d/10-omamobile-storage.rules"
 grep -q 'KERNEL=="sd\[a-e\]\[0-9\]\*"' "$tmp/stage/usr/lib/udev/rules.d/10-omamobile-storage.rules"
@@ -901,3 +914,51 @@ grep -qx '500000' "$tcg_root/psy/max77779-charger/input_current_limit"
 grep -qx '7' "$tcg_root/thermal/cooling_device0/cur_state"
 
 echo "ok - omamobile-device-rango laguna-graphics-start, uwsm env.d, chromium-flags.conf, reboot-to, bluetooth coex/addr, and thermal-charger-guard"
+
+fail() { echo "not ok - $*" >&2; exit 1; }
+
+# lacks PATTERN FILE: the file was read and has no such line; a failed read
+# is not that
+lacks() { local rc=0; grep -Eq -- "$1" "$2" || rc=$?; [[ $rc == 1 ]]; }
+printf 'x\n' > "$tmp/lacks"
+lacks '^y$' "$tmp/lacks" || fail "lacks: a line that isn't there"
+if lacks '^x$' "$tmp/lacks"; then fail "lacks: a line that is there"; fi
+if lacks '^x$' "$tmp/lacks-missing" 2>/dev/null; then fail "lacks: a file that can't be read"; fi
+
+grep -qx 'provides=(omamobile-device omamobile-modem-policy omamobile-sitd-policy)' "$pkg_dir/PKGBUILD" \
+  || { echo "not ok - rango package provides the modem and SIT policy capabilities" >&2; exit 1; }
+lacks 'systemctl (enable|start).*omamobile-(modem|sit)' "$pkg_dir/install" \
+  || { echo "not ok - Rango must not start/enable the modem or SIT" >&2; exit 1; }
+sitd_policy=$tmp/stage/usr/lib/systemd/system/omamobile-sitd.service.d/10-device-modem.conf
+[[ -f $sitd_policy ]] || fail "the Rango sitd policy is staged"
+grep -qx 'Requisite=omamobile-modem.service' "$sitd_policy" || fail "sitd refuses unless the modem was started separately"
+grep -qx 'After=omamobile-modem.service' "$sitd_policy" || fail "sitd waits for the attended modem unit"
+lacks '^Requires=omamobile-modem.service$' "$sitd_policy" || fail "sitd cannot pull in a one-shot modem start"
+grep -qx 'ExecStartPre=/usr/lib/omamobile-vendor/omamobile-modem-cp wait-online 120' \
+  "$tmp/stage/usr/lib/systemd/system/omamobile-sitd.service.d/20-cp-online.conf" \
+  || fail "sitd waits for CP ONLINE after the modem unit"
+grep -qx 'ConditionPathExists=/dev/umts_ipc0' \
+  "$tmp/stage/usr/lib/systemd/system/omamobile-sit-data.service.d/20-cp-online.conf" \
+  || fail "cellular data fallback is skipped without CP ports"
+defaults=$tmp/stage/usr/lib/omamobile/modem-sit.conf.d/50-rango.conf
+[[ -f $defaults ]] || fail "Rango SIT defaults are staged"
+python3 - "$defaults" <<'PY'
+import configparser,sys
+p=configparser.ConfigParser(interpolation=None); p.read(sys.argv[1])
+assert p.get('audio','card') == 'none'
+assert p.get('control','follow_screen') == 'no'
+PY
+for unit in omamobile-sitd.service omamobile-sit-data.service omamobile-modem.service omamobile-modem-boot.target; do
+  # -L as well: systemd follows the link's name, a dangling one counts
+  for link in "$tmp/stage/usr/lib/systemd/system/multi-user.target".{wants,requires}/"$unit"; do
+    [[ ! -e $link && ! -L $link ]] || fail "Rango policy does not enable $unit"
+  done
+done
+for module in cpif shm_ipc; do
+  grep -qx "blacklist $module" "$tmp/stage/usr/lib/modprobe.d/omamobile-rango-modem.conf" \
+    || fail "only the modem's start loads $module"
+done
+for conf in "$tmp/stage/usr/lib/modules-load.d/"*; do
+  lacks '^[[:space:]]*(cpif|shm[-_]ipc)[[:space:]]*$' "$conf" || fail "the modem's drivers must not load at boot ($conf)"
+done
+echo 'ok - Rango modem and SIT policy: an explicit start, no drivers at boot, no call audio route'

@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: MIT -->
 # Pixel 10 Pro XL (mustang) bring-up notes
 
-Findings for the Pixel 10 Pro XL port (SoC laguna, Tensor G5), newest first. Tracking issue: [#18](https://github.com/derekross/omamobile/issues/18). Nothing here has booted or flashed anything of ours: stage 0 is read-only.
+Findings for the Pixel 10 Pro XL port (SoC laguna, Tensor G5), newest first. Tracking issue: [#18](https://github.com/omamobile/omamobile/issues/18). Stage 0 is read-only; later entries record boots of our own kernels.
 
 The parts below are a fact dump. A fact that a tool printed is marked [V], with its source. Every inference, hypothesis and open question is kept out of them and collected in "Interpretation and open questions" near the end, as items I1 to I21; a fact that has one points to it. Anything about the Tensor G5 that is not marked [V] is unverified.
 
@@ -9,7 +9,7 @@ The parts below are a fact dump. A fact that a tool printed is marked [V], with 
 
 - `F/`: Google's factory image for the same build ID, `mustang-cp3a.261005.005-factory-099acc44.zip` (SHA-256 `099acc44e2f87fe2735d92952081d64550ff08b4a6390bb6b001c8451695657e`, checked against Google's page), read on the laptop with `unzip`, `unpack_bootimg`, `avbtool`, `dtc` and `mkdtboimg`. Nothing was run on the phone for these.
 - `R/`: read-only `adb` and `fastboot` queries of the phone, by exact name (no `getprop` dump, no `fastboot getvar all`, no shell with write access): facts only, no serial, IMEI or MACs. The phone runs GrapheneOS's own build, so a build fact (the kernel string, say) can differ from Google's. Hardware facts (SoC, board revision, which `dtbo` entry) don't.
-- `K/`: `arch/arm64/boot/dts/exynos/google/gs201.dtsi` from the `omamobile` branch of [linux-omamobile](https://github.com/derekross/linux-omamobile), as the reference for the comparison in part 4.
+- `K/`: `arch/arm64/boot/dts/exynos/google/gs201.dtsi` from the `omamobile` branch of [linux-omamobile](https://github.com/omamobile/linux-omamobile), as the reference for the comparison in part 4.
 
 ## How this was produced
 
@@ -28,7 +28,7 @@ dtc -I dtb -O dts -o 00.dts 00.dtb                   # decompile a base DTB
 mkdtboimg dump dtbo.img -b entry                     # the board dtbo table, one file per entry
 ```
 
-The `dtb` section of `vendor_kernel_boot` is several DTBs back to back. Each starts with the magic `0xd00dfeed` and carries its total size as a big-endian 32-bit number at offset 4, so a short loop splits them (two DTBs here). Compatible strings were collected with `grep -o 'compatible = "[^;]*;'` on the decompiled files and compared with `comm` on the sorted lists. `gs201.dtsi` came from `raw.githubusercontent.com/derekross/linux-omamobile/omamobile/arch/arm64/boot/dts/exynos/google/gs201.dtsi` (`K/`).
+The `dtb` section of `vendor_kernel_boot` is several DTBs back to back. Each starts with the magic `0xd00dfeed` and carries its total size as a big-endian 32-bit number at offset 4, so a short loop splits them (two DTBs here). Compatible strings were collected with `grep -o 'compatible = "[^;]*;'` on the decompiled files and compared with `comm` on the sorted lists. `gs201.dtsi` came from `raw.githubusercontent.com/omamobile/linux-omamobile/omamobile/arch/arm64/boot/dts/exynos/google/gs201.dtsi` (`K/`).
 
 **Phone** (`R/`, parts 2, 3 and 5), read-only, by exact name:
 
@@ -41,6 +41,13 @@ fastboot getvar <name>          # only the variables named in part 3; never getv
 ```
 
 **The live-versus-factory comparison** (part 5): `fdtoverlay -i 01.dtb -o merged_01.dtb entry.30` merges the B0 base tree with the MP board overlay, `fdtget -l merged_01.dtb /` lists its top-level nodes, and `comm` against the phone's node names (sorted) shows what is only live (`-13`) and what is only in the factory tree (`-23`). Repeat with `00.dtb` for A0.
+
+## 2026-12-26: operational notes (GPU firmware ABI, slot-B fallback `userdata` loss)
+
+Community bring-up reports on [#18](https://github.com/omamobile/omamobile/issues/18) (`CP3A.261005.005`, `DP21.261120.006`, `DP21.261204.009`) confirmed two operator-critical constraints:
+
+- **GPU firmware ABI (`rgx.fw.signed`)**: The Laguna `drm/imagination` driver expects the Android 17 DDK 25.3 ABI **`0x21`** (`CP3A.261005.005`, `356356` bytes, build ID `15684296`). Android 18 Beta images ship ABI **`0x29`** (`344068` bytes, build ID `16408897`), which hard-reboots after TF-A `START` on `mustang` (two owners' reports; not established for other phones).
+- **Slot-B fallback corrupts Linux `userdata`**: On both `blazer` and `mustang`, if slot B exhausts `retry-count` and the bootloader automatically falls back to stock Android on slot A, `/dev/sda35` (`userdata`) loses its valid ext4 superblock (and backup superblocks) and becomes unreadable. Keep backups of anything important on `userdata` before testing risky slot-B kernels.
 
 ## 2026-11-24: stage 0, rooted stock Android 17 captures (resolving I1–I21)
 

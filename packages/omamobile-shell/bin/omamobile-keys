@@ -67,9 +67,10 @@ locked() {
 # itself whether its "volume keys take photos" setting is on.
 camera_in_front() {
   command -v omacam >/dev/null || return 1
-  [[ $(hyprctl activewindow -j 2>/dev/null | python3 -c 'import json,sys
-try: print(json.load(sys.stdin).get("class", ""))
-except Exception: print("")') == omacam ]] && ! locked
+  local win
+  win=$(hyprctl activewindow -j 2>/dev/null) || return 1
+  [[ $win == *'"omacam"'* ]] || return 1
+  jq -e '.class? == "omacam"' >/dev/null 2>&1 <<<"$win" && ! locked
 }
 
 # Power + Volume Up push-to-talk (docs/VOICE-PLAN.md): only when the user
@@ -80,6 +81,13 @@ voice_ptt_enabled() {
 
 voice_call() {
   omarchy-shell shell call omamobile.voice "$1" '' >/dev/null 2>&1 &
+}
+
+# Every lock taken here also ends a dictation. Otherwise the microphone
+# stays on behind the dark screen and the words are typed while locked.
+lock_phone() {
+  voice_call lock
+  omarchy-system-lock
 }
 
 # The chord's start: like the screenshot's, the power key's own gestures are
@@ -287,7 +295,7 @@ short_press() {
   # omamobile-sleepd has lit the PIN pad for it already.
   [[ -f $state/power-wake ]] && (( now - $(<"$state/power-wake") < 1500 )) && return 0
   if screensaver_up; then
-    omarchy-system-lock
+    lock_phone
   elif locked; then
     if screen_off; then
       wake_locked
@@ -322,7 +330,7 @@ short_press() {
       if [[ -n $device ]]; then
         [[ -n $level ]] && brightnessctl -q -d "$device" set "$level" || brightnessctl -q -d "$device" set 40%
       fi
-      locked || omarchy-system-lock
+      locked || lock_phone
       wake_locked
       return 0
     }
@@ -338,7 +346,7 @@ short_press() {
       [[ ${level:-0} -gt 0 ]] || level=
       brightnessctl -q -d "$device" set 0
     fi
-    omarchy-system-lock
+    lock_phone
     wait_secure
     back_on && return 0
     lock_dark
@@ -409,7 +417,7 @@ short_press() {
   # omamobile-sleepd has lit the PIN pad for it already.
   [[ -f $state/power-wake ]] && (( now - $(<"$state/power-wake") < 1500 )) && return 0
   if screensaver_up; then
-    omarchy-system-lock
+    lock_phone
   elif locked; then
     if screen_off; then
       wake_locked
@@ -434,7 +442,7 @@ short_press() {
       [[ ${level:-0} -gt 0 ]] || level=
       brightnessctl -q -d "$device" set 0
     fi
-    omarchy-system-lock
+    lock_phone
     wait_secure
     lock_dark
     omarchy-brightness-display off
@@ -491,11 +499,17 @@ case "${1:-}" in
     # Power held: the voice chord, when it is turned on.
     elif [[ -f $state/power ]] && voice_ptt_enabled; then
       start_ptt
-    elif camera_in_front; then
-      # One photo per press: key repeat while held takes no more.
-      ((press - previous < 700)) || omacam --remote shutter
     else
-      omarchy-audio-output-volume raise
+      # Power's release bind won't fire after this key: forget the press, or
+      # it opens the system menu and turns the next volume down into the
+      # screenshot chord.
+      rm -f "$state/power"
+      if camera_in_front; then
+        # One photo per press: key repeat while held takes no more.
+        ((press - previous < 700)) || omacam --remote shutter
+      else
+        omarchy-audio-output-volume raise
+      fi
     fi
     ;;
   volume-down)
@@ -585,10 +599,10 @@ case "${1:-}" in
     # window under it whatever the screen's state, so a tap on a dark
     # unlocked phone reached an app no one could see. As on Android, a dark
     # phone is a locked one: lock now, behind the dark panel, and the lock's
-    # surface takes those touches (derekross/omamobile#420's review).
+    # surface takes those touches (omamobile/omamobile#420's review).
     locked && exit 0
     screen_off || exit 0
-    omarchy-system-lock
+    lock_phone
     lock_dark
     ;;
   *)
