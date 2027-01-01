@@ -700,6 +700,7 @@ whole_modules() {
   while read -r file; do
     [[ -s $1/$file || -s $1/$file.zst || -s $1/$file.xz || -s $1/$file.gz ]] || return 1
   done < "$1/modules.order"
+  [[ -z $file ]]   # a last line without its end: the list itself was cut short
 }
 
 # For a rollback the saved release's modules go back into place (pacman

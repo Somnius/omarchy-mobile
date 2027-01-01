@@ -603,6 +603,12 @@ for left in modules.order modules.dep; do
   OMAMOBILE_BOOT_ROOT=$t/part run rollback --yes || { cat "$t/out"; fail "rollback over a tree with only $left"; }
   [[ $(cat "$t/part/usr/lib/modules/7.3.0-rc6-omamobile-00400-gbbbbbbbbbbbb/kernel/x.ko") == old-module ]] || fail "a tree with only $left is replaced by the saved one"
 done
+# A list cut short in the middle of a line, which here reads like the folder
+rm -rf "$t/part"; cp -a "$R" "$t/part"
+m=$t/part/usr/lib/modules/7.3.0-rc6-omamobile-00400-gbbbbbbbbbbbb
+mkdir -p "$m/kernel"; echo cut > "$m/kernel/x.ko"; printf 'kernel/x.ko\nkernel' > "$m/modules.order"
+OMAMOBILE_BOOT_ROOT=$t/part run rollback --yes || { cat "$t/out"; fail "rollback over a tree with a cut list"; }
+[[ $(cat "$m/kernel/x.ko") == old-module ]] || fail "a tree with a cut list is replaced by the saved one"
 # A compressed module counts, though modules.order says .ko
 rm -rf "$t/part"; cp -a "$R" "$t/part"
 mkdir -p "$t/part/usr/lib/modules/7.3.0-rc6-omamobile-00400-gbbbbbbbbbbbb/kernel"
