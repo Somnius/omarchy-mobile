@@ -531,6 +531,50 @@ private slots:
         QTRY_VERIFY(page->property("interactive").toBool());
         QVERIFY(list->height() >= 120);
         QVERIFY(list->y() + list->height() <= page->property("contentHeight").toReal() + 0.5);
+        // a drag on the list goes on to the page when the list fits or is at its end, and moves only the list elsewhere
+        const qreal end = page->property("contentHeight").toReal() - item->height();
+        auto drag = [&](int by) {
+            const QPoint from = list->mapToScene(QPointF(list->width() / 2, by > 0 ? 20 : 60)).toPoint();
+            QTest::mousePress(&window, Qt::LeftButton, {}, from);
+            for (int i = 1; i <= 12; i++) QTest::mouseMove(&window, from + QPoint(0, by * i / 12), 10);
+            QTest::mouseRelease(&window, Qt::LeftButton, {}, from + QPoint(0, by));
+            QTRY_VERIFY(!page->property("moving").toBool() && !list->property("moving").toBool());
+        };
+        page->setProperty("contentY", end);
+        drag(60);
+        QVERIFY(page->property("contentY").toReal() < end);
+        auto *model = page->findChild<QAbstractListModel *>("zoneModel");
+        QVERIFY(model);
+        for (int i = 1; i < 30; i++)
+            QMetaObject::invokeMethod(page.get(), "apply", QVariant(QVariantMap{{"zones", QVariantList{QVariantMap{{"i", i}, {"name", QString("Zone/%1").arg(i)}, {"c", "1"}}}}, {"total", 30}}),
+                                      QVariant(QString("zones%1:%2").arg(page->property("zonesGen").toInt()).arg(i)));
+        QTRY_COMPARE(model->rowCount(), 30);
+        QTRY_VERIFY(list->property("contentHeight").toReal() > 1000);   // 30 rows laid out
+        page->setProperty("contentY", end);
+        drag(60);   // the list is at its top
+        QVERIFY(page->property("contentY").toReal() < end);
+        QCOMPARE(list->property("contentY").toReal(), 0.0);
+        const qreal middle = 600;
+        list->setProperty("contentY", middle);
+        page->setProperty("contentY", end);
+        drag(60);
+        QCOMPARE(page->property("contentY").toReal(), end);
+        QVERIFY(list->property("contentY").toReal() < middle);
+        QMetaObject::invokeMethod(list, "positionViewAtEnd");
+        const qreal bottom = list->property("contentY").toReal();
+        page->setProperty("contentY", end - 40);
+        drag(-60);
+        QVERIFY(page->property("contentY").toReal() > end - 40);
+        QCOMPARE(list->property("contentY").toReal(), bottom);
+        // with the keyboard up as well a search scrolls too: one that starts further down shows its field
+        item->setHeight(150);
+        page->setProperty("contentY", end);
+        field->forceActiveFocus();
+        QTRY_VERIFY(!clock->isVisible());
+        QVERIFY(page->property("interactive").toBool());
+        QTRY_COMPARE(page->property("contentY").toReal(), 0.0);
+        QTRY_VERIFY(field->mapToItem(item, QPointF(0, 0)).y() >= 0 && field->mapToItem(item, QPointF(0, field->height())).y() <= item->height());
+        QMetaObject::invokeMethod(page.get(), "goBack");
         item->setHeight(window.height());
         field->forceActiveFocus();
         QVERIFY(page->property("canGoBack").toBool());
@@ -538,7 +582,7 @@ private slots:
         QTRY_VERIFY(!page->property("interactive").toBool());
         // the whole list is inside the page, with room for three zones
         QTRY_VERIFY(list->y() + list->height() <= item->height() + 0.5);
-        QVERIFY2(list->height() >= 3 * 48, qPrintable(QString::number(list->height())));
+        QTRY_VERIFY2(list->height() >= 3 * 48, qPrintable(QString::number(list->height())));
         // a tap on a zone takes the focus: nothing may move under the finger
         list->forceActiveFocus();
         QVERIFY(!clock->isVisible());

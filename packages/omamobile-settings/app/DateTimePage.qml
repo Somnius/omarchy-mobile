@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import "."
 Flickable {
@@ -9,6 +10,9 @@ Flickable {
     interactive: contentHeight > height
     boundsBehavior: Flickable.StopAtBounds
     clip: true
+    ScrollBar.vertical: SettingsScrollBar {}
+    // On its side with the keyboard up the page scrolls during a search too: the field must be in view
+    onSearchingChanged: if (searching) contentY = 0
     property bool available: false
     property bool ntp: false
     property bool canNtp: false
@@ -196,13 +200,14 @@ Flickable {
             visible: page.available && page.listStatus !== ""; text: page.listStatus
             color: backend.muted; font.pixelSize: SettingsStyle.fontPx(13); wrapMode: Text.Wrap; Layout.fillWidth: true
         }
-        // Main.qml does not scroll a custom page, so the zone list scrolls itself and takes the room that is left.
+        // It stops at its ends, so that a drag there scrolls the page instead
         ListView {
             id: list
             objectName: "zoneList"
             visible: page.available
             Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 120
             clip: true; spacing: 6
+            boundsBehavior: Flickable.StopAtBounds
             onMovementStarted: Qt.inputMethod.hide()
             model: zoneModel
             delegate: SettingsButton {
