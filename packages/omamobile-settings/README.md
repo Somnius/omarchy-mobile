@@ -47,7 +47,7 @@ Omarchy's own command: `omarchy-display-text-size` (the shell's font base-size, 
 terminals' font size) and `omarchy-hyprland-toggle no-animations` (also blur and shadows; Hyprland reloads). The page
 runs `backends/accessibility.sh`, which reads the size back from `~/.config/omarchy/shell.toml` and the animations from
 the running Hyprland, and puts the flag back when Hyprland didn't take it (with no running Hyprland it keeps the flag for the next start and says so). A control whose command is missing isn't shown.
-A fourth page, Apps, lists the apps the app drawer shows (the same desktop entries, Hidden/NoDisplay/OnlyShowIn/NotShowIn
+An Apps page lists the apps the app drawer shows (the same desktop entries, Hidden/NoDisplay/OnlyShowIn/NotShowIn
 filters and Omarchy's `launcher.hides`), and for one app shows its package, version and installed size from pacman
 (`pacman -Qo`, `-Qi`, read-only) and an Open button (`omamobile-launch`, `gtk-launch` without it). The page runs
 `backends/apps.sh`; the list loads only when the page opens, shows the last saved list
@@ -57,6 +57,15 @@ offered yet: it comes back once the phone has a PIN prompt for admin actions. Un
 `sudo pacman -R` command to run from a terminal.
 The hidden rules are copied from Omarchy's `shell/services/hidden-entries.sh` and `shell/services/AppLibrary.qml`
 (under `/usr/share/omarchy`); when those change, update `apps.sh` to match.
+
+A Services page shows what runs behind Wi-Fi, Bluetooth, sound and cellular: one line that sums it up, then
+each service with its state. One that crashed, or is enabled and not running, gets a "Start again" button; for the
+modem's software, which starts once per boot, the page says to restart the phone. A service that isn't installed isn't
+listed, and one that is switched off reads "Off". The page runs `backends/services.sh`, which only ever starts a service
+that is down (after `reset-failed`, so one that crashed too often isn't refused), waits a second and reads it again. The
+polkit rule `50-omamobile-settings-services.rules` lets the active local user in `wheel` start and reset-failed four
+system units and nothing else: no stop, no restart. Sound is the user's own systemd and needs no rule.
+
 Omarchy's existing tools continue to provide the other settings changes. Network, wallpaper, app management beyond Stop and
 recording controls are separate future contributions with their own runtime
 contracts and tests; this catalog does not offer those routes.

@@ -32,6 +32,13 @@
         "page": "apps"
       },
       {
+        "id": "services",
+        "title": "Services",
+        "detail": "What runs behind Wi-Fi, Bluetooth, sound and cellular",
+        "icon": "system",
+        "page": "services"
+      },
+      {
         "id": "about",
         "title": "About this device",
         "detail": "System, software and storage",
@@ -81,6 +88,10 @@
   },
   "apps": {
     "title": "Apps",
+    "rows": []
+  },
+  "services": {
+    "title": "Services",
     "rows": []
   }
 }

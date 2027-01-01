@@ -30,6 +30,7 @@ const QHash<QString, ToolLimits> &toolLimits() {
         {"apps", {2, 65536, 20000, {}, true}},
         // appmgr: state reads pacman's database, stop waits for the app's units to end
         {"appmgr", {2, 4096, 60000, {}, true}},
+        {"services", {3, 4096, 50000, {}}}, // eight units to ask, and a start waits for its service
     };
     return table;
 }
