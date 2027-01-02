@@ -49,6 +49,21 @@ Item {
     confirmDiscard = true
     if (home && typeof home.flash === "function") home.flash("Unsaved changes: save or discard them")
   }
+  // Another widget's settings while a sheet is open get fields of their own: a
+  // field whose saved text is the same would keep the word still being composed.
+  readonly property string settingsId: home ? home.settingsId : ""
+  onSettingsIdChanged: {
+    if (which !== "settings" || !body.item) return
+    confirmDiscard = false
+    body.active = false
+    body.active = true
+  }
+  // Counted again now: what Home.qml asks before it closes the sheet.
+  function hasUnsaved() {
+    if (which !== "settings") return false  // its sheet may not be destroyed yet
+    if (unsavedSource) unsavedSource.noteUnsaved()
+    return settingsUnsaved
+  }
   function requestClose() {
     if (unsavedSource) unsavedSource.noteUnsaved()
     if (which === "settings" && settingsUnsaved) askDiscard()
@@ -1208,11 +1223,12 @@ Item {
         // Unsaved edits, for leaving without Save (sheets.requestClose, Back).
         onPatchChanged: noteUnsaved()
         function noteUnsaved() {
+          if (sheets.unsavedSource !== settingsFlick) return
           var p = Object.assign({}, patch)
           sheets.takeComposing(form, p)
           sheets.settingsUnsaved = HomeModel.settingsChanged(p, config)
         }
-        Component.onCompleted: sheets.unsavedSource = settingsFlick
+        Component.onCompleted: { sheets.unsavedSource = settingsFlick; noteUnsaved() }
         // Only its own: never the check or the edits of another settings sheet.
         Component.onDestruction: {
           if (sheets.unsavedSource === settingsFlick) {

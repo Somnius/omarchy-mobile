@@ -239,6 +239,39 @@ int main(int argc, char **argv) {
     check(qPrintable(QString("%1 doesn't ask about a word dropped in a field left behind").arg(way.name)), left(), "still open");
   }
 
+  // What Home.qml asks when the sheet is closed from outside (Home, a turn).
+  const auto hasUnsaved = [] {
+    QVariant r;
+    QMetaObject::invokeMethod(view->rootObject(), "hasUnsaved", Q_RETURN_ARG(QVariant, r));
+    return r.toBool();
+  };
+  open("settings", "command", R"({"title":"111","text":"222"})");
+  f = field("111");
+  compose(f, "one");
+  check("going Home finds a composing word unsaved", hasUnsaved(), "nothing unsaved");
+  field("222")->forceActiveFocus();
+  QInputMethodEvent gone;
+  QCoreApplication::sendEvent(f, &gone);
+  check("going Home doesn't ask about a word dropped in a field left behind", !hasUnsaved(), "unsaved");
+
+  commit(field("222"), "two");
+  const bool before = hasUnsaved();
+  home()->setProperty("sheet", "");
+  check("nothing is unsaved once the sheet is closed", before && !hasUnsaved(), before ? "unsaved" : "the edit was not taken");
+
+  // Another widget's settings opened over these: the word isn't taken along.
+  open("settings", "notes", R"({"text":""})");
+  compose(field(""), "Milk");
+  QMetaObject::invokeMethod(view->rootObject(), "showSettings", Q_ARG(QVariant, "w2"));
+  QTest::qWait(50);
+  f = field("");
+  if (!f) qFatal("no field for the other widget");
+  check("another widget's settings start without the word composed before",
+        f->property("displayText").toString().isEmpty() && !hasUnsaved(), f->property("displayText").toString());
+  compose(f, "Eggs");
+  tap("Save");
+  check("and save their own word", savedValue("text").toString() == "Eggs", saved());
+
   // A settings sheet destroyed late, after another was opened, leaves that
   // one's count alone. The Loader destroys the old one first, so the test
   // makes the late one itself.

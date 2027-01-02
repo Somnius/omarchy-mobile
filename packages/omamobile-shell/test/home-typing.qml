@@ -13,7 +13,9 @@ Item {
     home.saved = ""
     home.created = ""
     home.createText = ""
-    home.layout = { home: 0, grid: { columns: 4, rows: 6 }, pages: [{ items: [{ id: "w1", kind: "widget", type: type, config: JSON.parse(config) }] }] }
+    home.layout = { home: 0, grid: { columns: 4, rows: 6 }, pages: [{ items: [{ id: "w1", kind: "widget", type: type, config: JSON.parse(config) },
+      { id: "w2", kind: "widget", type: type, config: JSON.parse(config) }] }] }
+    home.settingsId = "w1"
     home.sheet = which
   }
 
@@ -39,6 +41,8 @@ Item {
     function createWidgetNow(text) { created = text }
   }
   function back() { sheets.back() }
+  function showSettings(id) { home.settingsId = id }
+  function hasUnsaved() { return sheets.hasUnsaved() }
   readonly property bool unsaved: sheets.settingsUnsaved
 
   // A second settings sheet, from the component the open one is made of.
