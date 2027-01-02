@@ -153,6 +153,11 @@ private slots:
         cut.remove("hidden");
         QMetaObject::invokeMethod(page.get(), "apply", QVariant(cut));
         QVERIFY(page->property("status").toString().startsWith("Measuring took too long"));
+        QVERIFY(!page->property("status").toString().contains("can't be read"));
+        cut["partial"] = false;
+        cut["unread"] = true;
+        QMetaObject::invokeMethod(page.get(), "apply", QVariant(cut));
+        QVERIFY(page->property("status").toString().startsWith("Some folders in the home folder can't be read"));
         shown.clear();
         walk(item);
         QVERIFY(!shown.contains("Hidden app data") && shown.contains("Other files"));

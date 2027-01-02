@@ -32,7 +32,8 @@ Flickable {
     function apply(r) {
         if (r.error) { status = r.error; return }
         info = r
-        status = r.partial ? qsTr("Measuring took too long, so some sizes are missing.") : ""
+        status = [r.partial ? qsTr("Measuring took too long, so some sizes are missing.") : "",
+            r.unread ? qsTr("Some folders in the home folder can't be read, so their sizes are missing.") : ""].filter(s => s).join(" ")
     }
     Connections { target: actions; function onFinished(tool, r, id) { if (tool === "storage" && id === page.reqId) page.apply(r) } }
     Component.onCompleted: reqId = actions.run("storage", ["get"])
