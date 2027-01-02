@@ -177,6 +177,22 @@ Item {
       verify(fakeDrawer.opened, "a short flick up opens it")
     }
 
+    function test_flick_back_after_old_positions_expire() {
+      // Cross the opening threshold and keep moving past the 200 ms
+      // history window. Only the last 100 ms should set the speed.
+      var t = touchEvent(view)
+      t.press(0, view, empty.x, 700).commit()
+      for (const travel of [40, 80, 120, 160, 200, 240, 280, 320, 360, 320, 280]) {
+        view.now += 50
+        t.move(0, view, empty.x, 700 - travel).commit()
+        tryCompare(fakeDrawer, "travel", travel)
+      }
+      t.release(0, view, empty.x, 420).commit()
+      compare(fakeDrawer.ends.length, 1)
+      compare(fakeDrawer.ends[0], 800, "the last two moves were down")
+      verify(!fakeDrawer.opened, "a downward flick wins even past a quarter of the way")
+    }
+
     function test_swipe_up_from_a_tile_does_not_launch() {
       swipeFinger(tile, 0, -250, 10, 20, 0)
       compare(fakeDrawer.begins, 1, "a swipe up from a tile is the drawer's")
@@ -195,6 +211,17 @@ Item {
       tryCompare(homeStub, "editRequests", 1, 5000, "a hold still asks for edit mode")
       t.release(0, view, empty.x, empty.y).commit()
       compare(fakeDrawer.begins, 0, "neither is a drawer swipe")
+    }
+
+    function test_tap_with_small_upward_drift_launches_tile() {
+      var t = touchEvent(view)
+      t.press(0, view, tile.x, tile.y).commit()
+      wait(16)
+      view.now += 16
+      t.move(0, view, tile.x, tile.y - 6).commit()
+      t.release(0, view, tile.x, tile.y - 6).commit()
+      tryCompare(homeStub, "launched", ["app0"], 1000, "a tap drifting 6 px up still launches the tile")
+      compare(fakeDrawer.begins, 0, "and does not start the drawer swipe")
     }
 
     function test_sideways_swipe_turns_the_page() {

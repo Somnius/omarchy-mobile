@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: MIT
 import QtQuick
 
-// Reads nothing.
 QtObject {
   property string path: ""
-  property bool blockLoading: false
+  property bool watchChanges: false
   property bool printErrors: true
-  function text() { return "" }
+  property bool blockLoading: false
+  property string stubText: ""
+  signal loaded()
+  signal loadFailed()
+  signal fileChanged()
+  function text() { return stubText }
+  function reload() { loaded() }
 }

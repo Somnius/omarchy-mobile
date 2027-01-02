@@ -161,6 +161,16 @@ grep -c 'sheets.settingsUnsaved = HomeModel.settingsChanged(p, config)' "$hs" >/
 grep -c 'MouseArea { anchors.fill: parent; onClicked: sheets.requestClose() }' "$hs" >/dev/null || fail "a tap outside a sheet asks about unsaved settings"
 grep -c 'if (which === "settings" && settingsUnsaved) askDiscard()' "$hs" >/dev/null || fail "leaving unsaved settings asks first"
 grep -c 'label: "Discard changes"' "$hs" >/dev/null || fail "unsaved settings are dropped only by Discard changes"
+rc=0
+out=$(python3 -B test/home-unsaved.py 2>&1) || rc=$?
+if [[ $rc == 77 ]]; then
+  pass "unsaved widget settings # SKIP no qmltestrunner"
+elif [[ $rc != 0 ]]; then
+  printf '%s\n' "$out" | grep -vE '^PASS' >&2
+  fail "unsaved widget settings (test/home-unsaved.py)"
+else
+  pass "what is typed into a widget's settings survives Home, a turn and a new layout"
+fi
 grep -c 'Keys.onEscapePressed: root.backOneLevel()' plugins/omamobile.home/Home.qml >/dev/null || fail "the home screen's Escape goes one level, as Back"
 bash -n bin/omamobile-home || fail "omamobile-home parses"
 # Home pill: a 44 px strip and a pill with an outline.
@@ -461,6 +471,14 @@ if command -v node >/dev/null; then
   done
   node test/gesture-model.js >/dev/null || { node test/gesture-model.js | grep -v '^ok'; fail "home and drawer gesture rules"; }
   node test/wifi-model.js || fail "Wi-Fi model"
+  rc=0; out=$(python3 -B test/wifi-scroll.py 2>&1) || rc=$?
+  if [[ $rc == 77 ]]; then
+    pass "Wi-Fi scroll preservation # SKIP no qmltestrunner"
+  elif [[ $rc != 0 ]]; then
+    printf '%s\n' "$out" | grep -vE '^(PASS|QDEBUG)' >&2; fail "Wi-Fi scroll preservation (test/wifi-scroll.py)"
+  else
+    pass "Wi-Fi scroll preservation: anchored row survives scan adds, drops, and reorders"
+  fi
   node test/bluetooth-model.js || fail "Bluetooth model"
   node test/sensor-model.js || fail "fingerprint sensor model"
   node test/tiles-model.js || fail "quick-settings tile layout"
@@ -503,6 +521,17 @@ elif [[ $rc != 0 ]]; then
   printf '%s\n' "$out" | grep -vE '^PASS' >&2; fail "the Bluetooth panel's pairing window (test/bluetooth-pairable.py)"
 else
   pass "the Bluetooth panel: pairing on only while visible or pairing, off at the window's end, at close and when the helper exits"
+fi
+# A lock closes the pages that scan.
+rc=0
+out=$(python3 -B test/quicksettings-lock.py 2>&1) || rc=$?
+if [[ $rc == 77 ]]; then
+  pass "the Wi-Fi and Bluetooth pages close on a lock # SKIP no qmltestrunner"
+elif [[ $rc != 0 ]]; then
+  printf '%s\n' "$out" | grep -vE '^PASS' >&2
+  fail "the Wi-Fi and Bluetooth pages close on a lock (test/quicksettings-lock.py)"
+else
+  pass "a lock closes the Wi-Fi and Bluetooth pages"
 fi
 
 # The fingerprint enrollment helper likewise (fprintd over D-Bus).
@@ -817,7 +846,7 @@ pass "OWL built-ins"
 # or call card covers the home screen and the panel is on); OWL widgets run
 # their sources, `every` and frames from it, the built-ins their timers.
 grep -c 'readonly property bool shown: root.pageShown(owner.index)' "$home" >/dev/null || fail "each cell knows whether it shows"
-grep -c 'if ("shown" in item) item.shown = Qt.binding(function() { return cell.shown })' "$home" >/dev/null || fail "widgets get shown"
+grep -c 'if ("shown" in item) item.shown = Qt.binding(function() { return cell.shown && !root.wakeWaking })' "$home" >/dev/null || fail "widgets get shown"
 grep -c 'readonly property bool homeShown: HomeModel.homeShown(owlPanelOff, appOnScreen, coveringLayers)' "$home" >/dev/null || fail "the home screen knows when it is covered"
 grep -c 'root.coveringLayers = HomeModel.layersAfter(root.coveringLayers, event.name, event.data)' "$home" >/dev/null || fail "the drawer and recent apps cover the home screen"
 grep -c 'readonly property bool pagesMoving: !!pager && pager.swiping' "$home" >/dev/null || fail "neighbour pages show while swiping"
@@ -1020,6 +1049,18 @@ else
   pass "notification viewport stays stable while sliding and follows expansion"
 fi
 
+# The voice bar reads a transcript once per recording and Cancel stops it.
+rc=0
+out=$(python3 -B test/voice-read.py plugins/omamobile.voice/Voice.qml 2>&1) || rc=$?
+if [[ $rc == 77 ]]; then
+  pass "voice transcript reads # SKIP no qmltestrunner"
+elif [[ $rc != 0 ]]; then
+  printf '%s\n' "$out" >&2
+  fail "voice transcript reads (test/voice-read.py)"
+else
+  pass "the voice bar gives up on an empty transcript, and Cancel stops a read"
+fi
+
 # Open-time backend reads settle and spread out without delaying actions.
 rc=0
 out=$(python3 -B test/quicksettings-refresh.py \
@@ -1137,6 +1178,18 @@ for line in bad:
     print("  " + line)
 sys.exit(1 if bad else 0)
 PY
+# A wrong PIN the update sheet showed isn't shown again at its next open.
+rc=0
+out=$(python3 -B test/update-pin.py plugins/omamobile.update/Update.qml 2>&1) || rc=$?
+if [[ $rc == 77 ]]; then
+  pass "update sheet's wrong PIN # SKIP no qmltestrunner"
+elif [[ $rc != 0 ]]; then
+  printf '%s\n' "$out" >&2
+  fail "update sheet's wrong PIN (test/update-pin.py)"
+else
+  pass "the update sheet marks a wrong PIN as seen only when it showed it"
+fi
+
 # On its side (TOUCH-PLAN 2.4) the sheet fits as it is: the card fills the
 # screen, the overview and the result scroll, the PIN sits above the
 # keyboard. test/update-render draws every page in the OWL container.
@@ -1144,6 +1197,28 @@ if [[ -n ${OMAMOBILE_UPDATE_RENDER:-} ]]; then
   bash test/update-render "$OMAMOBILE_UPDATE_RENDER" >/dev/null || fail "update sheet render"
 fi
 pass "update sheet"
+# A long warning wraps down from its glyph, never up over the row above.
+rc=0
+out=$(python3 -B test/info-row.py plugins/omamobile.update/Update.qml plugins/omamobile.mobilenetwork/MobileNetwork.qml 2>&1) || rc=$?
+if [[ $rc == 77 ]]; then
+  pass "wrapped info rows # SKIP no qmltestrunner"
+elif [[ $rc != 0 ]]; then
+  printf '%s\n' "$out" >&2
+  fail "wrapped info rows (test/info-row.py)"
+else
+  pass "a wrapped info row keeps to its own height (update sheet, mobile network)"
+fi
+# Its progress page ends when the run it follows was killed.
+rc=0
+out=$(python3 -B test/update-progress.py plugins/omamobile.update/Update.qml 2>&1) || rc=$?
+if [[ $rc == 77 ]]; then
+  pass "update sheet's dead run # SKIP no qmltestrunner"
+elif [[ $rc != 0 ]]; then
+  printf '%s\n' "$out" >&2
+  fail "update sheet's dead run (test/update-progress.py)"
+else
+  pass "the update sheet's progress page ends when the run has died"
+fi
 
 # Voice input (omamobile.voice, docs/VOICE-PLAN.md): one voice bar.
 # Enabled for new and existing users; every way in opens the same bar (a
@@ -1232,6 +1307,16 @@ if [[ -n ${OMAMOBILE_VOICE_RENDER:-} ]]; then
   bash test/voice-render "$OMAMOBILE_VOICE_RENDER" >/dev/null || fail "voice bar render"
 fi
 pass "voice input: one voice bar, a hold on the pill, delivered where the chip says"
+rc=0
+out=$(python3 -B test/voice-model-switch.py plugins/omamobile.voice/Voice.qml 2>&1) || rc=$?
+if [[ $rc == 77 ]]; then
+  pass "voice model switch # SKIP no qmltestrunner"
+elif [[ $rc != 0 ]]; then
+  printf '%s\n' "$out" >&2
+  fail "voice model switch (test/voice-model-switch.py)"
+else
+  pass "a new speech model waits for the recording under way"
+fi
 
 # The permission sheet: the portal Access backend (its pure parts, then the
 # D-Bus service on a private bus against a fake omarchy-shell), the sheet's
@@ -1252,6 +1337,17 @@ fi
 # wiring, and (in the OWL container) offscreen shots.
 if command -v node >/dev/null; then
   node test/call-model.js >/dev/null || { node test/call-model.js; fail "call card model"; }
+fi
+# The list of replies closes with the call it was opened for.
+rc=0
+out=$(python3 -B test/call-replies.py plugins/omamobile.call/Call.qml 2>&1) || rc=$?
+if [[ $rc == 77 ]]; then
+  pass "call replies # SKIP no qmltestrunner"
+elif [[ $rc != 0 ]]; then
+  printf '%s\n' "$out" >&2
+  fail "call replies (test/call-replies.py)"
+else
+  pass "the call card's replies close when the ringing call changes or ends"
 fi
 python3 -B -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' bin/omamobile-call-watch || fail "omamobile-call-watch parses"
 if command -v dbus-run-session >/dev/null; then
@@ -1303,12 +1399,32 @@ python3 -c 'import json; assert {"id": "omamobile.access"} in json.load(open("pr
   || fail "the phone profile enables the permission sheet"
 grep -c 'add_plugin omamobile.access' bin/omamobile-setup-user >/dev/null || fail "existing users get the permission sheet"
 grep -cx 'org.freedesktop.impl.portal.Access=omamobile;gtk' portal/hyprland-portals.conf >/dev/null || fail "Hyprland's portals.conf picks the sheet for Access only"
+grep -cx 'org.freedesktop.impl.portal.AppChooser=gnome;gtk' portal/hyprland-portals.conf >/dev/null || fail "Open With comes from the gnome backend, as the file chooser does"
+grep -cF 'class = "^xdg-desktop-portal-gnome$" }, float = false, maximize = true' hypr/phone.lua >/dev/null || fail "and fills the screen"
 ! grep -c '^default' portal/hyprland-portals.conf >/dev/null || fail "the override leaves the default portals alone"
 # The file chooser's backend must not itself use the portal (#277): the
 # session's GDK_DEBUG=portals / GTK_USE_PORTAL=1 made it wait 25 s on the main
 # portal, which was waiting for it.
 grep -cx 'UnsetEnvironment=GDK_DEBUG GTK_USE_PORTAL' systemd/user/xdg-desktop-portal-gnome-omamobile.conf >/dev/null \
   || fail "xdg-desktop-portal-gnome runs without the session's portal variables"
+# Its "Open With" fits the phone: every layout file the drop-in names is one
+# we carry, and neither keeps what made the dialog 406 px wide.
+for ui in appchooserdialog appchooserrow; do
+  grep -c "/org/freedesktop/portal/desktop/gnome/$ui.ui=/usr/share/omamobile/portal/gnome/$ui.ui" systemd/user/xdg-desktop-portal-gnome-omamobile.conf >/dev/null || fail "the drop-in loads $ui.ui"
+  python3 -c 'import sys, xml.dom.minidom as m; m.parse(sys.argv[1])' "portal/gnome/$ui.ui" || fail "$ui.ui is well-formed"
+done
+! grep -E '"width-chars"|"resizable">0' portal/gnome/*.ui || fail "Open With can be as narrow as the phone"
+# They are copies, and a widget the next version renames would break the
+# dialog: where the package is installed, it is the version they came from.
+ui_from=$(sed -n 's/.*From xdg-desktop-portal-gnome \([0-9][0-9.]*[0-9]\)\..*/\1/p' portal/gnome/*.ui | sort -u)
+[[ $ui_from =~ ^[0-9]+(\.[0-9]+)+$ ]] || fail "both Open With layouts name the one version they came from (got: $ui_from)"
+if ui_now=$(pacman -Q xdg-desktop-portal-gnome 2>/dev/null); then
+  ui_now=${ui_now##* }; ui_now=${ui_now#*:}; ui_now=${ui_now%-*}
+  [[ $ui_now == "$ui_from" ]] || fail "xdg-desktop-portal-gnome is $ui_now, and portal/gnome/*.ui are from $ui_from: compare them with its new layouts"
+  pass "Open With's layouts are from the installed xdg-desktop-portal-gnome ($ui_now)"
+else
+  pass "Open With's layouts are from the installed xdg-desktop-portal-gnome # SKIP not installed"
+fi
 grep -cx 'DBusName=org.freedesktop.impl.portal.desktop.omamobile' portal/omamobile.portal >/dev/null || fail "omamobile.portal names the service"
 grep -cx 'BusName=org.freedesktop.impl.portal.desktop.omamobile' systemd/user/omamobile-portal-access.service >/dev/null || fail "the unit owns the bus name"
 if grep -n 'above_lock' hypr/phone.lua | grep -c 'omamobile-access' >/dev/null; then fail "the permission sheet never shows over the lock"; fi
@@ -1411,12 +1527,25 @@ elif [[ $rc != 0 ]]; then
 else
   pass "widget crash guard: same-boot death held back, one retry after a system going down, clean run and quit clear"
 fi
+rc=0; out=$(python3 test/home-guard-card.py 2>&1) || rc=$?
+if [[ $rc == 77 ]]; then
+  pass "a built-in widget held back runs again on a tap # SKIP no qmltestrunner"
+elif [[ $rc != 0 ]]; then
+  printf '%s\n' "$out" >&2; fail "a built-in widget held back, the Pages bin (test/home-guard-card.py)"
+else
+  pass "a built-in widget held back runs again on a tap or when its package changes; the Pages bin's confirm stays with its page"
+fi
 bash test/osk-guard.sh || fail "omamobile-osk-guard"
 bash -n bin/omamobile-osk || fail "omamobile-osk parses"
 bash test/osk.sh || fail "omamobile-osk"
 grep -cx 'ExecStart=/usr/bin/omamobile-osk' systemd/user/mobi.phosh.OSK-omamobile.conf >/dev/null &&
+  grep -cx 'PartOf=graphical-session.target' systemd/user/mobi.phosh.OSK-omamobile.conf >/dev/null &&
+  grep -cx 'After=graphical-session.target' systemd/user/mobi.phosh.OSK-omamobile.conf >/dev/null &&
+  grep -cx 'Restart=on-failure' systemd/user/mobi.phosh.OSK-omamobile.conf >/dev/null &&
+  grep -cx 'RestartSec=1' systemd/user/mobi.phosh.OSK-omamobile.conf >/dev/null &&
+  ! grep -qE '^StartLimit(IntervalSec|Burst)=' systemd/user/mobi.phosh.OSK-omamobile.conf &&
   grep -c 'systemd/user/mobi.phosh.OSK-omamobile.conf "$destination/usr/lib/systemd/user/mobi.phosh.OSK.service.d/omamobile.conf"' install >/dev/null ||
-  fail "squeekboard's user unit runs the chosen keyboard"
+  fail "squeekboard's user unit runs the chosen keyboard tied to graphical-session.target"
 grep -c 'omarchy-done ensure omamobile-menu-keyboard' bin/omamobile-setup-user >/dev/null || fail "Setup > Keyboard in Omarchy's menu"
 bash -n bin/omamobile-onboarding || fail "omamobile-onboarding parses"
 bash test/onboarding-fingerprint.sh || fail "omamobile-onboarding's fingerprint offer"
@@ -1563,6 +1692,7 @@ grep -B3 'touch ~/.local/state/omarchy/toggles/omamobile-sleep$' bin/omamobile-s
 [[ -x $tmp/root/usr/bin/omamobile-setup-user ]] || fail "setup-user is installed where the unit runs it"
 [[ -x $tmp/root/usr/bin/omamobile-portal-access && -f $tmp/root/usr/share/xdg-desktop-portal/portals/omamobile.portal \
    && -f $tmp/root/etc/xdg/xdg-desktop-portal/hyprland-portals.conf \
+   && -f $tmp/root/usr/share/omamobile/portal/gnome/appchooserrow.ui && -f $tmp/root/usr/share/omamobile/portal/gnome/appchooserdialog.ui \
    && -f $tmp/root/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.omamobile.service \
    && -f $tmp/root/usr/lib/systemd/user/omamobile-portal-access.service \
    && -f $tmp/root/usr/share/omamobile/shell/plugins/omamobile.access/AccessSheet.qml ]] \
@@ -1580,6 +1710,16 @@ pass "install stages the package"
 
 env -u OMAMOBILE_POWER_KEY_ANDROID test/keys.sh || fail "omamobile-keys volume keys"
 OMAMOBILE_POWER_KEY_ANDROID=1 test/keys.sh || fail "omamobile-keys, with the power key as Android's"
+rc=0
+out=$(python3 -B test/voice-lock.py plugins/omamobile.voice/Voice.qml 2>&1) || rc=$?
+if [[ $rc == 77 ]]; then
+  pass "voice lock # SKIP no qmltestrunner"
+elif [[ $rc != 0 ]]; then
+  printf '%s\n' "$out" >&2
+  fail "voice lock (test/voice-lock.py)"
+else
+  pass "the power key's lock ends the voice bar's own recording"
+fi
 test/home-command.sh || fail "omamobile-home"
 test/reboot-command.sh || fail "omamobile-reboot"
 bash test/dnd-state.sh || fail "the Do Not Disturb read on Omarchy 4.5 and 4.0"
@@ -1603,5 +1743,13 @@ elif [[ $rc != 0 ]]; then
   printf '%s\n' "$out" >&2; fail "Back threshold feedback"
 else
   pass "Back threshold feedback: once per gesture, both edges and retreat"
+fi
+rc=0; out=$(python3 -B test/clock-wake.py 2>&1) || rc=$?
+if [[ $rc == 77 ]]; then
+  pass "system clock wake refresh # SKIP no qmltestrunner"
+elif [[ $rc != 0 ]]; then
+  printf '%s\n' "$out" | grep -vE '^(PASS|QDEBUG)' >&2; fail "system clock wake refresh (test/clock-wake.py)"
+else
+  pass "system clock wake refresh (Bar, QuickSettings, Home widgets, countdown)"
 fi
 env -u OMAMOBILE_POWER_KEY_ANDROID bash test/power-overlap.sh || fail "overlapping power-key presses"

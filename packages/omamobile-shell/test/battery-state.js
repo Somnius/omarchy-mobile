@@ -33,8 +33,8 @@ const homeDetail = capture(home, /readonly property string detail: ([\s\S]*?)\n\
 const duration = capture(home, /(function duration\(s\) \{[\s\S]*?\n  \})/, 'duration')
 const quickText = capture(quick, /text: (root\.hasBattery\s*\n\s*\?[^\n]+\n\s*: "")/, 'quick settings battery text')
 
-function state(state, present = true) {
-  const battery = present ? { state, percentage: .5, timeToFull: 3600, timeToEmpty: 7200 } : null
+function state(state, present = true, seconds = null) {
+  const battery = present ? { state, percentage: .5, timeToFull: seconds ?? 3600, timeToEmpty: seconds ?? 7200 } : null
   // External power can be present even when the device does not report charging.
   const ctx = { battery, present, hasBattery: present, UPowerDeviceState: S, UPower: { onBattery: false } }
   ctx.charging = evaluate(homeCharging, ctx)
@@ -58,11 +58,20 @@ for (const [value, text] of [[S.Unknown, 'Charging status unknown'], [S.PendingC
   assert.strictEqual(got.text, '󰁹 50%')
   assert.strictEqual(got.detail, text)
 }
-assert.strictEqual(state(S.Charging).detail, 'Full in 1 h 0 min')
+// No-break spaces keep each number with its unit when the line wraps.
+assert.strictEqual(state(S.Charging).detail, 'Full in 1\u00a0h 0\u00a0min')
 assert.strictEqual(state(S.Charging).homeCharging, true)
 assert.strictEqual(state(S.Charging).text, '󰂄 50%')
 assert.strictEqual(state(S.Charging).barCharging, true)
-assert.strictEqual(state(S.Discharging).detail, '2 h 0 min left')
+assert.strictEqual(state(S.Discharging).detail, '2\u00a0h 0\u00a0min left')
+// Minutes are rounded over the whole time, never up to "60 min".
+for (const [seconds, text] of [[7180, '2\u00a0h 0\u00a0min'], [3599, '1\u00a0h 0\u00a0min'], [3540, '59\u00a0min'], [359940, '99\u00a0h 59\u00a0min']])
+  assert.strictEqual(state(S.Discharging, true, seconds).detail, text + ' left')
+// No use to speak of (a cable covers it) gives a time that means nothing.
+for (const seconds of [359999, 360000, 2966340]) {
+  assert.strictEqual(state(S.Discharging, true, seconds).detail, 'On battery')
+  assert.strictEqual(state(S.Charging, true, seconds).detail, 'Charging')
+}
 assert.strictEqual(state(S.Unknown, false).detail, 'No battery')
 assert.strictEqual(state(S.Unknown, false).text, '')
 console.log('ok - explicit battery states in home, bar and quick settings')

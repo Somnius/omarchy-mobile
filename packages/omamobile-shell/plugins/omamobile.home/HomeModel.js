@@ -776,6 +776,17 @@ function transposeLayout(layout, catalog, pages) {
   return fitPages(raw, grid, catalog)
 }
 
+// What a page's cells are, apart from where they sit: one line per item.
+// While it is the same (the phone turned, a tile moved), the page keeps its
+// cells and moves them; a new item or a changed setting builds them again.
+function cellKeys(items) {
+  return (items || []).map(function(item) {
+    var t = copy(item)
+    delete t.x; delete t.y; delete t.w; delete t.h
+    return JSON.stringify(t)
+  }).join("\n")
+}
+
 // ---------------------------------------------------------------- widgets' pure parts
 
 // Open-Meteo's WMO weather codes -> a glyph and words.
@@ -1032,13 +1043,39 @@ function settleMs(distance, span, speed) {
 // are { t (ms), pos (px) }, newest last; only the last 100 ms count, so a
 // finger that stopped before letting go has no speed.
 var SAMPLE_WINDOW_MS = 100
+var SAMPLE_HISTORY_MS = SAMPLE_WINDOW_MS * 2
+
 function addSample(samples, t, pos) {
   var out = []
   for (var i = 0; i < (samples || []).length; i++)
-    if (t - samples[i].t <= SAMPLE_WINDOW_MS * 2) out.push(samples[i])
+    if (t - samples[i].t <= SAMPLE_HISTORY_MS) out.push(samples[i])
   out.push({ t: t, pos: pos })
   return out
 }
+
+// Only for a drag that owns both the array and its points. Compact the
+// history in place and reuse an expired point when one is available.
+function addSampleInPlace(samples, t, pos) {
+  var kept = 0, point = null
+  for (let i = 0; i < samples.length; ++i) {
+    const sample = samples[i]
+    if (t - sample.t <= SAMPLE_HISTORY_MS) {
+      if (kept !== i) samples[kept] = sample
+      ++kept
+    } else {
+      point = sample
+    }
+  }
+  if (point) {
+    point.t = t
+    point.pos = pos
+  } else {
+    point = { t: t, pos: pos }
+  }
+  samples[kept] = point
+  if (samples.length > kept + 1) samples.length = kept + 1
+}
+
 function speedOf(samples, now) {
   var recent = []
   for (var i = 0; i < (samples || []).length; i++)
@@ -1136,7 +1173,8 @@ if (typeof module !== "undefined") {
     backLevel: backLevel, sheetBack: sheetBack, settingsChanged: settingsChanged,
     BACK_FURNITURE: BACK_FURNITURE, overAfter: overAfter, homeTakesBack: homeTakesBack,
     PAGE_FLING: PAGE_FLING, PAGE_FLING_MIN: PAGE_FLING_MIN, pageAfterSwipe: pageAfterSwipe, settleMs: settleMs,
-    addSample: addSample, speedOf: speedOf, drawerSwipeAllowed: drawerSwipeAllowed, drawerFallbackOpens: drawerFallbackOpens,
+    addSample: addSample, addSampleInPlace: addSampleInPlace, speedOf: speedOf,
+    drawerSwipeAllowed: drawerSwipeAllowed, drawerFallbackOpens: drawerFallbackOpens,
     LAUNCH: LAUNCH, appLaunchArgv: appLaunchArgv, commandLaunchArgv: commandLaunchArgv, urlLaunchArgv: urlLaunchArgv,
     VERSION: VERSION, GRID: GRID, LIMITS: LIMITS, REGISTRY: REGISTRY, DEFAULT_APPS: DEFAULT_APPS,
     WIDGET_ORDER: WIDGET_ORDER, PORTED: PORTED, PORTED_ORDER: PORTED_ORDER,
@@ -1153,7 +1191,7 @@ if (typeof module !== "undefined") {
     findItem: findItem, missingApps: missingApps,
     placeOn: placeOn, addWidget: addWidget, addApp: addApp, removeItem: removeItem, restoreItem: restoreItem,
     moveItem: moveItem, resizeItem: resizeItem, setConfig: setConfig,
-    addPage: addPage, removePage: removePage, movePage: movePage, setHome: setHome, setGrid: setGrid, transposeLayout: transposeLayout,
+    addPage: addPage, removePage: removePage, movePage: movePage, setHome: setHome, setGrid: setGrid, transposeLayout: transposeLayout, cellKeys: cellKeys,
     weatherText: weatherText, localeUnit: localeUnit, geocodeUrl: geocodeUrl, forecastUrl: forecastUrl,
     parseGeocode: parseGeocode, parseForecast: parseForecast, weatherFresh: weatherFresh, weatherShown: weatherShown, weatherAgeText: weatherAgeText, parseAgenda: parseAgenda, AGENDA_ARGV: AGENDA_ARGV,
     monthGrid: monthGrid, commandText: commandText, opensShellSurface: opensShellSurface,

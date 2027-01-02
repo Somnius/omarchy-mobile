@@ -1019,6 +1019,8 @@ Item {
             width: pagesColumn.width
             height: sheets.touch + 8
             property bool confirm: false
+            // The row may now be another page.
+            onLayoutChanged: confirm = false
 
             Rectangle {
               anchors.fill: parent
@@ -1199,7 +1201,9 @@ Item {
         }
         onHeightChanged: sheets.keepInView(settingsFlick)
 
-        // Fields write here; Save hands the patch to the layout.
+        // Fields write here; Save hands the patch to the layout. They show
+        // value(), not config: a layout replaced meanwhile (the location
+        // fills in, home.json is edited) would put the saved text back.
         property var patch: ({})
         // Unsaved edits, for leaving without Save (sheets.requestClose, Back).
         onPatchChanged: noteUnsaved()
@@ -1222,7 +1226,16 @@ Item {
         property bool busy: false
         // Remove's first tap; a different widget's settings start over.
         property bool confirmRemove: false
-        onItemChanged: confirmRemove = false
+        // Edits belong to one widget; the same one comes back as a new object
+        // whenever the layout is replaced, and keeps them.
+        property string patchFor: ""
+        onItemChanged: {
+          confirmRemove = false
+          var id = item ? item.id : ""
+          if (id === patchFor) return
+          patchFor = id
+          patch = ({})
+        }
 
         function save() {
           if (!item) return
@@ -1285,7 +1298,7 @@ Item {
             visible: settingsFlick.item && settingsFlick.item.type === "clock"
             width: parent.width; height: sheets.touch; font.pixelSize: Style.font.title; foreground: sheets.fg
             placeholderText: "Time format (empty: follow the system)"
-            text: settingsFlick.config.timeFormat || ""
+            text: settingsFlick.value("timeFormat") || ""
             onTextEdited: settingsFlick.put("timeFormat", text)
           }
           TextField {
@@ -1293,7 +1306,7 @@ Item {
             visible: settingsFlick.item && settingsFlick.item.type === "clock"
             width: parent.width; height: sheets.touch; font.pixelSize: Style.font.title; foreground: sheets.fg
             placeholderText: "Date format"
-            text: settingsFlick.config.dateFormat || ""
+            text: settingsFlick.value("dateFormat") || ""
             onTextEdited: settingsFlick.put("dateFormat", text)
           }
 
@@ -1335,7 +1348,7 @@ Item {
             visible: settingsFlick.item && settingsFlick.item.type === "weather"
             width: parent.width; height: sheets.touch; font.pixelSize: Style.font.title; foreground: sheets.fg
             placeholderText: settingsFlick.value("useLocation") !== false ? "Place when there is no location" : "City or place"
-            text: settingsFlick.config.place || ""
+            text: settingsFlick.value("place") || ""
             onTextEdited: settingsFlick.put("place", text)
           }
           Row {
@@ -1366,7 +1379,7 @@ Item {
               readonly property string settingKey: "text"
               anchors.fill: parent
               anchors.margins: Style.spacing.lg
-              text: settingsFlick.config.text || ""
+              text: settingsFlick.value("text") || ""
               color: sheets.fg
               font.family: Style.font.family
               font.pixelSize: Style.font.title
@@ -1391,7 +1404,10 @@ Item {
               required property var modelData
               width: form.width; height: sheets.touch; font.pixelSize: Style.font.title; foreground: sheets.fg
               placeholderText: modelData.hint
-              text: settingsFlick.config[modelData.key] !== undefined && settingsFlick.config[modelData.key] !== "" ? String(settingsFlick.config[modelData.key]) : ""
+              text: {
+                var v = settingsFlick.value(modelData.key)
+                return v !== undefined && v !== "" ? String(v) : ""
+              }
               inputMethodHints: modelData.key === "interval" ? Qt.ImhDigitsOnly : Qt.ImhNone
               onTextEdited: settingsFlick.put(modelData.key, text)
             }
