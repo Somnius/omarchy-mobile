@@ -213,7 +213,9 @@ cat > "$fake/systemctl" <<'SH'
 #!/bin/bash
 echo "$*" >> "${FAKE_SYSTEMCTL_LOG:-/dev/null}"
 SH
-chmod +x "$fake/modprobe" "$fake/debugfs" "$fake/systemctl"
+# the real one can take longer on a busy disk than the stop test waits
+printf '#!/bin/sh\nexit 0\n' > "$fake/sync"
+chmod +x "$fake/modprobe" "$fake/debugfs" "$fake/systemctl" "$fake/sync"
 
 # Synthetic calibration: two records of six u32 (R, status, checksum, ambient, gain, volume)
 mkcal() {
