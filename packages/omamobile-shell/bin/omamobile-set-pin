@@ -141,16 +141,22 @@ def stop():
             return
         time.sleep(0.1)
     os.kill(pid, signal.SIGKILL); os.waitpid(pid, 0)
+def say(t):
+    # the page that asked may be gone: then nobody reads this, and it must not
+    # end us before the change is done and its outcome is returned
+    try:
+        print(t, file=sys.stderr, flush=True)
+    except OSError:
+        os.dup2(os.open("/dev/null", os.O_WRONLY), 2)
 def show(b):
     t = b.decode(errors="replace").strip()
     if t:
-        print(t, file=sys.stderr)
+        say(t)
 while True:
     if not select.select([fd], [], [], done if retyped else wait)[0]:
         show(buf)
         if retyped:
-            print("passwd did not finish after the retype: the PIN or password may or may not have changed, try the new one first. The PIN-or-password choice was not recorded.", file=sys.stderr)
-            sys.stderr.flush()
+            say("passwd did not finish after the retype: the PIN or password may or may not have changed, try the new one first. The PIN-or-password choice was not recorded.")
             old = new = None
             if os.fork() == 0:
                 # a detached cat holds the pty open and drains it until
@@ -164,7 +170,7 @@ while True:
                 os.execvp("cat", ["cat"])
                 os._exit(0)
             sys.exit(75)
-        print("passwd asked something unexpected and was stopped.", file=sys.stderr)
+        say("passwd asked something unexpected and was stopped.")
         os.kill(pid, signal.SIGKILL); os.waitpid(pid, 0); sys.exit(1)
     try:
         chunk = os.read(fd, 4096)
@@ -183,7 +189,7 @@ while True:
         if check:
             stop()
             if not sent_current:
-                print("No PIN or password is set yet.", file=sys.stderr)
+                say("No PIN or password is set yet.")
             sys.exit(0 if sent_current else 1)
         asked_new = True
     elif m.group(1) == b"retype":
@@ -196,7 +202,7 @@ rc = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
 if rc == 0 and not check:
     sys.exit(0)
 if rc < 0 and retyped:
-    print("passwd was killed after the retype: the PIN or password may or may not have changed, try the new one first.", file=sys.stderr)
+    say("passwd was killed after the retype: the PIN or password may or may not have changed, try the new one first.")
     sys.exit(75)
 sys.exit(77 if asked_new else 76 if sent_current else 1)
 '

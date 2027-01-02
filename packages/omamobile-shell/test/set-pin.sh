@@ -67,6 +67,16 @@ sed -i 's/^IFS= read -rsp "Retype.*/&\nprintf 4321 >"$d\/secret"; kill -9 $$/' "
 sed 's/^IFS= read -rsp "Retype.*/&\nsleep 5; exit 1/' "$t/passwd.good" >"$t/passwd"; OMAMOBILE_PIN_WAIT=1 OMAMOBILE_PIN_DONE_WAIT=1 change 4321 7391 7391 pin
 (( rc == 75 )) && [[ $(cat "$record") == password ]] || fail "unknown with a type: the choice is not recorded (rc $rc): $out"
 cp "$t/passwd.good" "$t/passwd"
+# the caller is killed while passwd works: it finishes, and the choice is still saved
+sed 's/^IFS= read -rsp "Retype.*/&\n: >"$d\/working"; while [[ ! -e $d\/gone ]]; do sleep 0.1; done/' "$t/passwd.good" >"$t/passwd"; secret 4321 || printf 4321 >"$t/secret"; echo pin >"$record"; rm -f "$t/working" "$t/gone"
+printf '%s\n' 4321 'Gate-27x' 'Gate-27x' >"$t/in"
+bash -c 'err=$(bash "$1/set-pin" --change password 2>&1 >/dev/null <"$1/in")' _ "$t" 2>/dev/null & caller=$!
+for _ in $(seq 100); do [[ -e $t/working ]] && break; sleep 0.1; done
+kill -9 "$caller" && secret 4321 || fail "the caller is killed before passwd is done"
+wait "$caller" 2>/dev/null || true; touch "$t/gone"
+for _ in $(seq 100); do [[ $(cat "$record") == password && -e $toggles/credential-password ]] && break; sleep 0.1; done
+secret 'Gate-27x' && [[ $(cat "$record") == password && -e $toggles/credential-password ]] || fail "the caller is gone: the change is finished and its choice saved ($(cat "$record"))"
+cp "$t/passwd.good" "$t/passwd"
 echo "ok - each way it can fail has its own status"
 
 # System > PIN, password chosen: the same rules, a retry after a refusal
