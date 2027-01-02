@@ -6,7 +6,7 @@ palette and a read-only About page. It shows the model, operating system, kernel
 architecture, memory, root-filesystem capacity and installed package versions.
 Unknown values remain unavailable. It opens from the desktop launcher.
 
-This package contains the read-only foundation and three settings pages. Display
+This package contains the read-only foundation and the settings pages below. Display
 is brightness and, where the monitor lists more than one, the refresh rate (the
 refresh rate changes the running session only: turning the phone makes
 auto-rotate apply the monitor's preferred mode again, and a session restart or a
