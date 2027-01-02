@@ -48,19 +48,38 @@ terminals' font size) and `omarchy-hyprland-toggle no-animations` (also blur and
 runs `backends/accessibility.sh`, which reads the size back from `~/.config/omarchy/shell.toml` and the animations from
 the running Hyprland, and puts the flag back when Hyprland didn't take it (with no running Hyprland it keeps the flag for the next start and says so). A control whose command is missing isn't shown.
 
-A fourth page, Change PIN, changes
-the lock screen PIN, which is the account password (the lock checks it with pam_unix, and sudo does too): `backends/pin.sh` hands
-the three entries on stdin (never an argument, never in the environment, never logged or printed) to
-`omamobile-set-pin --change` from omamobile-shell, which runs the system's own `/usr/bin/passwd` in a
-pseudo-terminal, as the user. The new PIN is digits only, 4 to 512 long (set-pin's limit; the runner carries three
-of those), and passwd is what checks the current PIN and any other rule. pin.sh turns set-pin's answer into one
-line of JSON: changed, refused with passwd's or set-pin's own text, or, for set-pin's status 75, that the PIN may
-or may not have changed. `--change` doesn't record the PIN-or-password choice; that is fine here, because the page
-only runs on a phone that already unlocks with a PIN. The entries are held as text in the page until the call returns, then cleared; the
-session's memory is not wiped. A change that finishes while the page is gone is reported when the page is opened again (the runner keeps its last result); quitting the app mid-change loses it. The page is for a phone that unlocks with a PIN and has one (`omamobile-set-pin --type` and `passwd -S` say so); for a password phone or a phone without one it says where to go instead. That page runs
-`backends/pin.sh` through the same runner.
+The PIN or password page (under Security & privacy) changes what the phone unlocks with, or goes from a PIN to a
+password and back. It is the account password: the lock screen and sudo both ask for it. One thing per screen: the
+current one, checked at once, the new one, the new one again, then a question in the middle of the screen, and nothing
+is changed before its "Change now". `backends/pin.sh` hands the entries on stdin (never an argument, never in the
+environment, never logged or printed) to `omamobile-set-pin --check` and `--change` from omamobile-shell, which run the
+system's own `/usr/bin/passwd` in a pseudo-terminal, as the user, and save the PIN-or-password choice once it is changed.
+The rules are set-pin's: a PIN is at least 4 digits, a password at least 6 characters of A to Z, a to z, digits, space and
+the ASCII symbols, either at most 511. pin.sh turns set-pin's exit status into one line of JSON: changed, changed but the
+choice not saved, the current one wrong, the new one refused, or that it may or may not have changed. What was typed is
+dropped from the page when the change is sent, when the page is left, after two minutes without a key and ten seconds
+after something else took the screen; the session's memory is not wiped. A change that finishes while the page is gone is
+reported when it is opened again (the runner keeps the last result); quitting the app during a change loses it. A phone
+without a PIN is sent to System > PIN.
 
-Omarchy's existing tools continue to provide the other settings changes. Network, wallpaper, app management and
+An Apps page lists the apps the app drawer shows (the same desktop entries, Hidden/NoDisplay/OnlyShowIn/NotShowIn
+filters and Omarchy's `launcher.hides`), and for one app shows its package, version and installed size from pacman
+(`pacman -Qo`, `-Qi`, read-only) and an Open button (`omamobile-launch`, `gtk-launch` without it). The page runs
+`backends/apps.sh`; the list loads only when the page opens, shows the last saved list
+(`~/.cache/omamobile/apps.json`) at once and replaces it with a fresh scan at nice 10 and idle I/O. Uninstalling is not
+offered: removing a package can take parts of the phone's system with it.
+The hidden rules are copied from Omarchy's `shell/services/hidden-entries.sh` and `shell/services/AppLibrary.qml`
+(under `/usr/share/omarchy`); when those change, update `apps.sh` to match.
+
+A Services page shows what runs behind Wi-Fi, Bluetooth, sound and cellular: one line that sums it up, then
+each service with its state. One that crashed, or is enabled and not running, gets a "Start again" button; for the
+modem's software, which starts once per boot, the page says to restart the phone. A service that isn't installed isn't
+listed, and one that is switched off reads "Off". The page runs `backends/services.sh`, which only ever starts a service
+that is down (after `reset-failed`, so one that crashed too often isn't refused), waits a second and reads it again. The
+polkit rule `50-omamobile-settings-services.rules` lets the active local user in `wheel` start and reset-failed four
+system units and nothing else: no stop, no restart. Sound is the user's own systemd and needs no rule.
+
+Omarchy's existing tools continue to provide the other settings changes. Network, wallpaper, app management (beyond the Apps list) and
 recording controls are separate future contributions with their own runtime
 contracts and tests; this catalog does not offer those routes.
 

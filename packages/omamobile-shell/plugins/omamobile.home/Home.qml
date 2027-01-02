@@ -311,6 +311,11 @@ Item {
     var next = Object.assign({}, guardLoading); next[widgetId] = hash
     guardLoading = next; guardWrite()
   }
+  // The user wants a widget that was held back to run again.
+  function guardRetry(widgetId) {
+    var next = Object.assign({}, guardCrashed); delete next[widgetId]
+    guardCrashed = next; guardWrite()
+  }
   // `ran`: the widget has now run cleanly, so an older crash of it is forgotten.
   function guardEnd(widgetId, ran) {
     var crashed = ran && (widgetId in guardCrashed)
@@ -473,17 +478,21 @@ Item {
 
   // ---------------------------------------------------------------- landscape (TOUCH-PLAN 2.4)
 
-  // A page wider than tall (the phone on its side, Hyprland transform 1 or
+  // A screen wider than tall (the phone on its side, Hyprland transform 1 or
   // 3) shows the layout turned with it: columns and rows swap, and each
   // item's place and box turn too, kept to its size in pixels and to its
   // limits (HomeModel.transposeLayout). `layout` and the file stay portrait;
   // the view derives this and never saves it. Edit mode moves and resizes on
   // the portrait grid, so it waits for portrait; the sheets still open.
-  readonly property bool landscape: owlPageWidth > owlPagerHeight
+  // The screen decides, not the page: the on-screen keyboard takes its room
+  // from the page, and an upright 3:4 tablet's is then wider than tall
+  // (#1753).
+  readonly property bool landscape: screenInfo && screenInfo.width > 0 && screenInfo.height > 0
+    ? screenInfo.width > screenInfo.height : owlPageWidth > owlPagerHeight
   readonly property var viewLayout: landscape
     ? HomeModel.transposeLayout(layout, userCatalog, { portrait: [owlShortSide, owlPortraitPagerHeight], landscape: [owlPageWidth, owlPagerHeight] })
     : layout
-  onLandscapeChanged: if (landscape && editing) setEditing(false)
+  onLandscapeChanged: if (landscape && editing) leaveEditing()
 
   // What each OWL widget compiles to, its sizes and what it may do.
   readonly property var owlInfo: {
@@ -558,6 +567,7 @@ Item {
     const spec = HomeModel.widgetSpec(type, null)
     if (spec) info.name = spec.name
     info.text = text
+    info.hash = String(Qt.md5(text))
     owlBuiltinCache[type] = info
     return info
   }
@@ -586,10 +596,12 @@ Item {
     if (HomeModel.isOwlType(widgetId)) {
       const bi = owlBuiltinInfo(widgetId)
       const ba = owlApprovals[widgetId] || null
-      const record = { id: widgetId, status: bi.text ? "ok" : "error", errors: bi.text ? [] : [bi.error], hash: "builtin",
+      const record = { id: widgetId, status: bi.text ? "ok" : "error", errors: bi.text ? [] : [bi.error], hash: bi.hash,
                        kind: "owl", owl: { text: bi.text } }
       // Built-ins are always on: they are the home screen's own widgets.
-      const bc = OwlCatalog.cardState(true, true, record, bi, ba, guardCrashed[widgetId] === "builtin" ? "builtin" : "")
+      const bc = OwlCatalog.cardState(true, true, record, bi, ba, guardCrashed[widgetId])
+      // Nothing of the user's to edit, so a tap runs it again.
+      if (bc.crashed) bc.message = "This widget was starting when the shell stopped, so it's off."
       bc.record = record
       bc.info = bi
       bc.approval = ba
@@ -628,6 +640,18 @@ Item {
       }
     }
   }
+  Loader {
+    id: wakeLink
+    source: Qt.resolvedUrl("../omamobile.bar/WakeLinkClient.qml")
+  }
+  readonly property bool wakeWaking: !!(wakeLink.item && wakeLink.item.waking)
+  Connections {
+    target: wakeLink.item
+    function onWakingChanged() {
+      if (wakeLink.item && wakeLink.item.waking) blPower.reload()
+    }
+  }
+
   // The app drawer covers it once fully open (on GPU backends its surface
   // stays mapped, while under software rendering it maps on warm/gesture;
   // either way it has no openlayer event to go by; drawerProgress below).
@@ -1001,6 +1025,13 @@ Item {
     if (!editing) { sheet = ""; settingsId = "" }
   }
 
+  // Edit mode ended from outside (Home, a turn of the phone, the host): a
+  // widget's settings with unsaved edits stay open.
+  function leaveEditing() {
+    if (homeSheets.settingsUnsaved) editing = false
+    else setEditing(false)
+  }
+
   function requestEdit() {
     if (!longPressAllowed()) return "busy"
     if (landscape) { flash("Turn the phone upright to edit"); return "landscape" }
@@ -1127,12 +1158,17 @@ Item {
     })
   }
 
-  function close() { setEditing(false) }
+  function close() { leaveEditing() }
 
   // `shell call omamobile.home <method> <arg>`:
-  function goHome() { setEditing(false); goToPage(layout.home, true); return String(layout.home) }
+  function goHome() {
+    leaveEditing()
+    if (homeSheets.settingsUnsaved) homeSheets.askDiscard()
+    goToPage(layout.home, true)
+    return String(layout.home)
+  }
   function page(n) { goToPage(Number(n), true); return String(currentPage) }
-  function edit(on) { return String(on) === "off" || String(on) === "false" ? (setEditing(false), "done") : requestEdit() }
+  function edit(on) { return String(on) === "off" || String(on) === "false" ? (leaveEditing(), "done") : requestEdit() }
   function addApp(appId) { return addAppHere(String(appId || "")) }
   function addWidget(type) {
     var t = String(type)
@@ -1257,7 +1293,7 @@ Item {
         anchors.topMargin: Style.spacing.lg
         // In edit mode a drag moves items; pages change by swiping empty
         // space or tapping the dots.
-        interactive: !root.editing && root.sheet === ""
+        interactive: !root.editing && root.sheet === "" && !drawerSwipe.vertical
         model: root.viewLayout.pages.length
         onPageChanged: root.currentPage = page
         onMovementStarted: root.sawTouch()
@@ -1378,6 +1414,7 @@ Item {
       // ---------- swipe up anywhere: the app drawer, with the finger
       // Above the long press; a mostly sideways drag stays the pager's.
       DrawerSwipe {
+        id: drawerSwipe
         anchors.fill: pager
         z: 51
         home: root
@@ -1525,8 +1562,12 @@ Item {
       border.color: Commons.Color.accent
     }
 
+    // By what the cells are, not by the items: a turn makes a new array of
+    // items, several times over as the width and the height change, and each
+    // one built every tile and widget again, the icons loading anew.
+    readonly property string cellKeys: HomeModel.cellKeys(items)
     Repeater {
-      model: page.items
+      model: page.cellKeys === "" ? [] : page.cellKeys.split("\n")
       delegate: Cell { owner: page }
     }
   }
@@ -1536,8 +1577,17 @@ Item {
   component Cell: Item {
     id: cell
 
-    required property var modelData
+    required property int index
     property var owner: null
+    // The page's item in this cell's place. When the items themselves
+    // change, the cell keeps its last one until the Repeater drops it.
+    readonly property var held: ({ key: null, item: null })
+    readonly property var modelData: {
+      var item = owner.items[index]
+      var key = item ? HomeModel.cellKeys([item]) : null
+      if (item && (held.key === null || held.key === key)) { held.key = key; held.item = item }
+      return held.item
+    }
     readonly property bool isWidget: modelData.kind === "widget"
 
     property real dragX: 0
@@ -1606,8 +1656,10 @@ Item {
         item.home = root
         item.entry = Qt.binding(function() { return cell.modelData })
         item.editing = Qt.binding(function() { return root.editing })
-        // Widgets stop their timers while nobody can see them.
-        if ("shown" in item) item.shown = Qt.binding(function() { return cell.shown })
+        // Widgets stop their timers while nobody can see them, and pulse off
+        // on logind wake so SystemClock re-reads wall time without dropping
+        // Home's Back handler or pausing Owl.
+        if ("shown" in item) item.shown = Qt.binding(function() { return cell.shown && !root.wakeWaking })
       }
     }
 

@@ -3,6 +3,203 @@
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **L-839. A request left open on a PR at the top of an unmerged stack is
+  re-listed when the stack's bottom is reviewed.** Kernel #120's message fix
+  and our own 7 Pro capture sat for 20 days because #63 and #103 were the
+  active threads. *Check:* when reviewing a stack's bottom PR, `gh pr list
+  --search` for PRs whose head contains it and carry their open points into
+  the same round. Extends L-196 and L-688. *From:* kernel #120 with #63 and
+  #103, round 60, 2026-11-17.
+- **L-838. "The contributor replied" is checked for who replied and whether
+  the head moved.** On kernel #120 the new comment was a third party's data
+  from another phone on an unpublished tree; the author's two open points, 20
+  days old, were untouched. *Check:* `gh pr view --json comments` for each new
+  comment's `author.login` against the PR's author, the force-push events
+  since our last comment, and `git log -1 --format=%cI <head>`; list our open
+  requests against the head before reading the new comment as an answer.
+  Extends L-34 and L-688. *From:* kernel #120, round 60, 2026-11-17.
+- **L-837. When main fixed the sentence a PR also fixes, the rebase drops the
+  PR's hunk.** #98's WIFI-PLAN line and main's said the same thing in
+  different words. *Check:* read both sides of a docs conflict for meaning
+  before asking for "both"; name the side to keep. Extends L-184 and L-556.
+  *From:* #98, round 60, 2026-11-17.
+- **L-836. A one-line-per-device table row conflicts whenever two PRs change
+  different cells of it, and the review hands over the answer cell by cell.**
+  #98's Bluetooth cell and #751's Wi-Fi cell are the same line of DEVICES.md,
+  and the Wanted row repeats both. *Check:* split the row on ` | ` at the
+  base, main and the head, list which cells each side changed, and write
+  "main's row with this PR's cell N" in the comment; do the same for the
+  Wanted row (L-132). Extends L-184 and L-354. *From:* #98 with #751, round
+  60, 2026-11-17.
+- **L-828. A tested commit that a force-push took off the PR branch is fetched
+  by its full id and diffed by tree.** #438's run was on a commit two pushes
+  behind kernel #202's head; `gh api repos/<r>/commits/<short id>` gave the
+  full id, `git fetch <remote> <full id>:<own ref>` brought it, and `git diff
+  --stat <tested> <head>` showed two files, neither on the unit's path.
+  *Check:* resolve the short id through the API, fetch it into a ref of your
+  own, and compare blobs for the files the run exercised. Extends L-166, L-45
+  and L-646. *From:* #438 with kernel #202, round 60, 2026-11-17.
+- **L-814. Two PRs from one contributor that claim one version are also
+  checked against what that contributor's phone has installed.** #806's test
+  put a locally built `0.1.14-1` on the phone; #836's later package under the
+  same number would not install as an upgrade there, whatever order they merge
+  in. *Check:* read the sibling PR's test report for `pacman -Q` and give the
+  second PR the next number in its review. Extends L-426 and L-755. *From:*
+  #836 with #806, round 60, 2026-11-17.
+- **L-797. A plan PR that merges on "the points are in" leaves a list of what
+  its thread reported after the last push, and the safety part of that list
+  goes to the maintainer the same day.** #758's branch stopped at 04:21Z; by
+  15:01Z its thread held two SoC hangs on the published kernel, which #846 was
+  already citing and no issue or AGENTS line recorded. *Check:* at the merge
+  round, list every result posted after the head's commit time, ask for the
+  follow-up by name, and for any hang, reset or data loss on a published
+  kernel check that an issue exists (`gh issue list --search`) before the PR
+  closes. Extends L-266, L-339 and L-657. *From:* #758 with #846, round 60,
+  2026-11-17.
+- **L-790. A PR that merged main after a redesign of its file is reviewed as
+  `git diff origin/main <head>`, and its title and first commit are read
+  against that diff.** #841's 31 lines after #848 were a hoist of #848's own
+  checks; the commit body still said it replaced a check that main kept.
+  *Check:* `git merge-base origin/main <head>` equal to main's tip means the
+  two-dot diff is the whole change; then grep the first commit's body for
+  "replaces", "removes" and "only" and test each against the head. Extends
+  L-340 and L-372. *From:* #841 with #848, round 60, 2026-11-17.
+- **L-773. A PR that keeps a "switch off" copy of main's functions is merged
+  by hand onto today's main and tested under both switch values, even when
+  GitHub shows no conflict in that file.** #577's off block copies the old
+  `short_press`, so git applied #640's hunk (a new `panel_dark` and
+  `wait_screen_off`) to the copy: two `panel_dark` definitions, the helper
+  missing with the switch on, and main's new test failing there. *Check:* `git
+  merge --no-commit` in a scratch worktree, `grep -n '^[a-z_]*() '` for a name
+  defined twice, and each test with the switch on and off. Extends L-423 and
+  L-280. *From:* #577 with #640, round 52, 2026-11-11.
+- **L-772. A document an agent is told to read in full is kept small enough
+  to read in one go, and the reader reports what it actually read.**
+  `docs/review/LESSONS.md` had outgrown one read, and six of round 52's eight
+  reviewers read only its first 700 or 2,250 lines, which showed only when
+  they reported it. The lessons are now split into `docs/review/lessons/*.md`,
+  each fitting one read. *Check:* `tests/review-lessons` (it fails on a file
+  over 40 kB, a number used twice or missing, and an unlisted file), and each
+  review lists the lesson files it read, with their line counts. *From:*
+  round 52, 2026-11-11.
+- **L-745. "I'll set the version when I merge" is a push to the branch, not a merge option.** A squash lands the branch's files as they are, and a `version` equal to main's raises no conflict; #628 came back with both requests met and the version still at the number main had taken, as we had told its author to leave it. *Check:* when a draft promises a version at merge, the merge plan carries an explicit "push `<version>` to `<owner>:<branch>`" step before the squash, and the next round compares `git show <head>:packages/<p>/version` with main again. Extends L-426, L-404 and L-551. *From:* #628, #640, #642, round 51, 2026-11-11.
+- **L-722. A conflict with a same-day redesign of the same handler is reviewed
+  as "what does the PR still add", never resolved in a scratch merge.** #582
+  and #612 conflict with #643's Back (`BackLink.js`); taking #582's side drops
+  keyboard-first and terminals-go-home, and keeping both in #612 compiles and
+  puts Search ahead of the keyboard. *Check:* per conflicted file, list main's
+  behaviours the PR's side lacks, read main's header comment and the tests
+  that enumerate participants (`test/back-surfaces.py`'s `EXPECT`), and ask
+  for a rebuild on main with the PR's additions named. Extends L-184 and
+  L-431. *From:* #582 and #612 with #637 and #643, round 50.
+- **L-721. Two open PRs where one parses a line of a user's file and the other
+  rewrites it are a design conflict git doesn't show.** #581 reads `local
+  omarchy_monitor_scale = <number>` with a regex; #635 turns that line into a
+  function call, after which #581's helper defers at every login and writes no
+  defaults. *Check:* `git grep -n '<the line's left-hand side>'` over every
+  open PR head that touches the script seeding it, and say in both reviews
+  which merges first. Extends L-424 and L-478. *From:* #581 with #635, round
+  50.
+- **L-720. A second contributor's feature for a phone is checked against the
+  first owner's open draft for the same thing.** #626 and #374 both add a 9a
+  earpiece route, 10 dB apart and with different tuning. *Check:* `gh pr list
+  --search "<device> <feature>"`, grep the open drafts' diffs for the controls
+  the PR writes, and name the difference for the maintainer before either
+  merges. Extends L-169 and L-277. *From:* #626 with #374, round 50.
+- **L-719. A merge condition that waits for a rare failure to recur gets a
+  bound for the case where it doesn't.** We held kernel #224 for "one console
+  that places the core"; at about 1 in 150 sleeps the hang may not return for
+  nights, and absence can't meet a condition phrased as a console. *Check:*
+  when setting such a condition, say in the same comment how many clean cycles
+  with the instrumentation on are enough to merge without it. Extends L-440
+  and L-482. *From:* kernel #224, round 50.
+- **L-718. A guard change left without a version bump "for the merge" is
+  re-checked when its trigger merges.** #594's two blacklist lines had no
+  bump, harmless until kernel #237 merged the nodes that make udev load the
+  modules, the same day. *Check:* for a guard change without a version, list
+  what triggers the guarded thing (a DT node, a config line) and whether it
+  merged since the last round; if so, the bump and the merge go first. Extends
+  L-37 and L-442. *From:* #594 with kernel #237, round 50.
+- **L-690. A third party's failure report on a draft is checked against main
+  before the design discussion goes on.** On #582 a 9a owner reported that the
+  Escape dispatch main ships answers "key not found" under Hyprland 0.57,
+  after our round-48 comment had said every phone runs it and asked the author
+  to prove the failure. *Check:* grep main for the failing command
+  (`BackModel.js`), compare the version its comment names (0.56) with what
+  phones run (0.57.0), and put a reference-phone reproduction in the round's
+  decisions; a bug on main gets its own issue or PR. Extends L-520 and L-492.
+  *From:* #582, round 49, 2026-11-10.
+- **L-689. A commit-body line that starts with `#N` is deleted when a rebase
+  re-edits the message.** Git takes it for a comment: #389's `76dc2a29` lost a
+  line beginning "#398 added …" and now reads as a broken sentence. *Check:*
+  read the message hunks of every range-diff after a rebase; with
+  `COMMIT_MESSAGES` squashes the broken body lands on main unless the squash
+  body is written by hand. Extends L-312. *From:* #389, round 49, 2026-11-10.
+- **L-688. Requests left unanswered after a contributor's push are re-listed
+  in full in the numbered list, wording points included.** #330's four points
+  were posted five minutes before an unrelated correction and went unanswered
+  through two more pushes; "stock" was corrected on neither #330 nor #505
+  after round 48, having sat under "two wording points" at the end. *Check:*
+  `git grep -n` the exact strings each open point asked for (hashes, phrases,
+  the word) on the head, in the sibling PR's files too; when all are missing,
+  compare timestamps for a crossing before reading it as a refusal. Extends
+  L-648 and L-124. *From:* #330 and #505, round 49, 2026-11-10.
+- **L-687. A merge condition "shown not to be this PR's" names its
+  discriminator when it is set.** Kernel #224 waited on a comparison run
+  without its commits; at a failure rate near 1 in 150, with the unfixed bug
+  ending the comparison first, that run can't answer in a night, and the
+  thread drifted to "it isn't against this PR" by inference. *Check:* when a
+  merge waits on attributing a rare failure, estimate the runs needed from the
+  observed rate, and prefer evidence one failure can give (`pm_print_times`,
+  `pm_debug_messages`, `panic_on_rcu_stall`, a stack). Extends L-482. *From:*
+  kernel #224, round 49, 2026-11-10.
+- **L-686. A lesson that names an open PR is run as a check in that PR's next
+  round, not left as a note.** L-494 had named #403's `snprintf` in
+  `reboot-to.c` since round 42, but the thread never got it; linking the file
+  the no-bootctl way (two minutes, no network) made it a blocking finding.
+  *Check:* at the start of a later round, `grep -rn '#<N>'
+  docs/review/lessons` and run each check the hits name. *From:* #403, round
+  49, 2026-11-10.
+- **L-340. After a rework that narrows a PR to one device, the description and
+  the first commit still describe the old scope, and a squash publishes
+  them.** #135's body and first commit say the reorder and the rate in `state`
+  apply to every phone (cheetah 60 Hz); the second commit made both 9a-only.
+  *Check:* after a narrowing rework, read the body and every commit message
+  against the head's code, and have the maintainer write the squash body.
+  Extends L-279 and L-312. *From:* #135, round 29.
+- **L-339. A docs PR that grows after "ready to merge" is re-read push by
+  push, with a duplicate check.** #138 gained eight commits (166 lines) after
+  our near-final comment: the title went stale again, one paragraph landed
+  twice verbatim, and the new "next step" was an unattended run that accepts
+  watchdog resets with the modem up. *Check:* `git log <last reviewed
+  head>..<head>`, then `awk 'length>200' <file> | sort | uniq -d` for repeated
+  paragraphs, and grep the new text for "hands-free", "unattended" and "at the
+  price of". Offer a split when the late commits are another subject. Extends
+  L-274 and L-34. *From:* #138, round 29.
+- **L-338. A survey across open PRs uses `gh` or `ls-remote`, never a wildcard
+  fetch into the shared clone.** In round 29 a `git fetch origin
+  '+refs/pull/*/head:refs/remotes/origin-pr/*'` created 122 refs in the
+  maintainer's checkout (removed again, each checked by its reflog's creation
+  line). *Check:* survey with `gh api repos/<r>/contents/<path>?ref=<sha>`, or
+  fetch per-PR `review/prN-rR-<topic>` refs that go on the cleanup list.
+  Extends L-127 and L-194. *From:* round 29 (a near miss).
+- **L-337. A request to put an option in a device `kernel.config` is checked
+  against RELEASES first.** That fragment is for options that would break
+  another device, and only during bring-up: the release kernel (§4) is one
+  build from the shared fragment. We asked panther for `FT3658=m` there, which
+  no other phone minds, so a release kernel would have shipped panther without
+  touch. *Check:* before asking for a device-only config line, ask whether the
+  option can break another phone; if not, ask for it in
+  `kernel/configs/omamobile.config`, or say it's bring-up only and when it
+  moves. Extends L-31 and narrows L-314's last sentence; see C-21. *From:*
+  kernel #109 with #149, round 29.
+- **L-312. With `squash_merge_commit_message: COMMIT_MESSAGES`, a squash
+  carries every commit's body, including wording the review rejected.** #125's
+  first commit says "mark B successful on the first good boot after a flash",
+  the standing permission round 25 turned down. *Check:* `gh api repos/<r>
+  --jq .squash_merge_commit_message`, then read each commit body on a safety
+  PR; any body the final text contradicts means writing the squash body by
+  hand. Extends L-279. *From:* #125, round 27.
 - **L-292. Merge only after every check has finished, not on the first
   green.** #126 was merged with the policy job passed and the tests job still
   pending; the tests passed afterwards, but the merge didn't know that.
@@ -207,214 +404,3 @@ Part of [the review lessons](../LESSONS.md), which says how they are used and ho
   merge-base --is-ancestor <merge> <tip>`; and `git merge-tree --write-tree
   base head` compared with `base^{tree}`. Extends L-39. *From:* kernel #67,
   #68, round 20.
-- **L-183. "I took the point" is checked against the code, not the reply,
-  one request at a time.** #57's new head changed only its subject and
-  message while the comment said the blocking request was taken; #40's
-  rework followed a merged sibling's convention (#34's TOP table) and so
-  dropped one offset we had asked for, without a word. *Check:* for every
-  force-push after a review, `git diff <old head> <new head> -- <dir>` per
-  touched file (L-166 gives the old id), tick each request off against that
-  diff, and for a dropped one name the merged precedent and say which wins.
-  Extends L-34, L-123 and L-166. *From:* kernel #57, #40, round 20. **Also
-  (kernel #162, round 39):** an alternative offered instead of a requested
-  split is checked against the reason we gave for the split, not only
-  against the gates: two bindings that pass dtbs_check still documented the
-  unprefixed names we split the card out to avoid.
-  **Also (#409, round 46):** a "the script records X" claim is checked by
-  finding the line that does it: #409's `sleep-series-loop.sh` had no ext4
-  line, and its cap was per invocation, not the per-night cap the condition
-  named.
-- **L-184. When we tell a contributor how to resolve a conflict, derive the
-  resolution from the file, and better, hand over the resolved hunk.** Rounds
-  18 and 19 said "keep both lines in both lists" for
-  `samsung,exynos-sysreg.yaml`, but the new compatible lives in the `clocks:
-  false` branch, and adding it to the clocks-required list would have failed
-  husky; the contributor caught it. *Check:* build the resolved file (`git
-  merge-tree` tree plus the PR's hunk), run the schema and board validation
-  on it, and attach it. Extends L-31 and L-104. *From:* kernel #39 with #60,
-  round 20.
-- **L-185. A rule can change between our comment and the contributor's
-  push.** AGENTS' `userdata`-through-`install-phone` exception (`10daf5f`)
-  landed after our follow-up on #25 and before its next push, so a PR that
-  did everything asked now broke a rule its author never saw. *Check:* `git
-  log --since=<our last comment> -- AGENTS.md CONTRIBUTING.md` before judging
-  a re-push, and say in the comment which rule is new. Extends L-31 and
-  L-124. *From:* #25, round 20.
-- **L-196. A stack of N PRs is gated once at its top and read N times.**
-  Kernel #73-#79 are one linear chain on today's base; `kernel-pr-check
-  --build --merge` on each head rebuilt the same objects seven times, while
-  the per-commit builds (L-179) and the parent-name audit (L-193) on the top
-  head covered everything in one pass. *Check:* `git log base..headN` for
-  each PR to prove the chain, gate the top head, build the chain commit by
-  commit, and give one merge plan (merge the top PR, close the rest) next to
-  the one-by-one order. *From:* kernel #73-#79, round 21.
-- **L-197. A status word we ask for is checked against the legend and the
-  site's parser before we post it.** Our "the matrix row says 'in review'"
-  on #52 produced a row whose every cell the website renders as "no"
-  (`devices.ts` `parseCell`). *Check:* `grep` the legend in DEVICES.md and
-  `STATUS_WORDS` in `omamobile-website/src/lib/devices.ts` for any status
-  wording we prescribe. Extends L-31 and L-66. *From:* #52, round 21.
-- **L-198. When the contributor says the record doesn't exist, the file
-  records that it doesn't, and a baseline taken over an unexplained change
-  is downgraded, not adopted.** #35's reply gave a negative record (no date,
-  tool, partition list or boot list) and accepted the hold, while the plan
-  still said "the new baseline" and "a Linux slot A boot does not run the
-  modem stack". *Check:* the negative facts land in NOTES and Risks in the
-  contributor's words; the unexplained copy is "current contents, cause
-  unknown"; the baseline becomes the backup after the next stock boot.
-  Extends L-34, L-168 and L-186. *From:* #35, round 21.
-- **L-199. A read point we prescribe is named relative to the driver's last
-  write, not to a phase.** "Right after link-up, before MHI power-up" under
-  ath11k is after `ath11k_pci_soc_global_reset()`, and the read hung; the
-  same phase on stock (`linkup`, no reset) read fine six times. *Check:*
-  before asking for a register read, list the driver's writes to the block
-  up to that point in both trees, and name the read as "after write X,
-  before write Y". Extends L-135 and C-7. *From:* issue #36, round 21.
-- **L-215. A vendor-kernel A/B outranks host-side hypotheses.** On issue
-  #36 the stock kernel stalled exactly like mainline, retiring every
-  host-driver difference at once, while we were still asking for host-side
-  changes. *Check:* before asking for one, ask whether the stock kernel ran in
-  the failing shape, and list what differs between the stock run that works
-  and the one that doesn't. Extends L-204. *From:* issue #36, round 22.
-  (Corrected 2026-10-28, C-12: "a vendor-kernel A/B" means a one-variable
-  A/B; a stock run that differs in host and timing at once rules out
-  neither.)
-- **L-216. A re-push that answers our requests is trailer-checked on every
-  commit.** #77's re-push appended our sentence below its `Link:`, turning the
-  trailer into body text. *Check:* `git interpret-trailers --parse` on each
-  commit of the new head against the old head's. Extends L-119 and L-183.
-  *From:* kernel #77, round 22. (Extended 2026-11-23: a trailer can also
-  vanish. Every commit of #931 to #936 lost its `Co-Authored-By` line in one
-  re-push, and the new sibling #974 had none; neither `tools/pr-check` nor a
-  range-diff summary flags a removed trailer. Compare `git log --format='%h
-  %(trailers:only,unfold)'` on the old and new heads for every PR of the
-  author, and ask once for the series. *From:* #931 to #936 with #974, round
-  66.)
-- **L-217. A version we ask a contributor to take can be taken by main
-  first.** We asked #78 for 0.2.30; #90 shipped it an hour after his push.
-  *Check:* list the maintainer's open and local branches' versions of the
-  package and ask for the first free one, or say "the next free version at
-  merge" and set it ourselves. Extends L-12. *From:* #78, round 22.
-- **L-353. A same-day notes PR on one device conflicts with its sibling.**
-  Both add their section at the top of NOTES (#208, #209). *Check:*
-  merge-tree the second PR onto the first one's squash and plan the order
-  before merging the first. *From:* #208 and #209, 2026-10-31.
-- **L-354. A contributor's "kept your rows" after merging the maintainer's
-  push is checked by a merge simulation, and so is the maintainer's own
-  pass.** #165's merge brought back old husky and panther rows; then, rebased
-  onto our DEVICES pass, it dropped its own works/testing row because it
-  assumed the pass carried it, and the 9a read WIP everywhere until the row
-  was restored from the PR's force-push history. *Check:* word-diff
-  `origin/main` against the merge-tree result for every line outside the
-  PR's own row, and after a contributor "reduces" a PR to what the pass
-  lacks, diff the pass against their previous head. *From:* #165,
-  2026-10-31.
-- **L-355. A stacked PR whose author merges main instead of rebasing still
-  carries its bottom's old head.** #115 and #117 carried an old #99, so they
-  conflicted once #99 landed. *Check:* `git merge-base --is-ancestor <bottom
-  head> <PR head>`; hand over (or land) a file-level rebuild from the PR's
-  own files, checked to reproduce its tree. *From:* #115 and #117,
-  2026-10-31.
-- **L-356. A version renumbered by a merge leaves the title on the old
-  version.** #115, #117, #124 and #183 all named older versions than their
-  `version` files. *Check:* compare every title with the head's version on
-  each push, and write the squash subject from the file. *From:* round of
-  2026-10-31.
-- **L-357. A contributor's merge of main can resolve to main's tree and drop
-  the PR.** #99's b3ceaf1 left the branch identical to main; the push of the
-  maintainer's merge was then rejected as non-fast-forward. *Check:* `git
-  diff origin/main <head>` is not empty before reviewing or pushing on top.
-  *From:* #99, 2026-10-31.
-- **L-423. Cross-PR interactions are re-checked on every round, including a PR's diff against another's tracked sources.** Round 38 said #324's `repo-publish` would auto-merge with #320; a follow-up then made them collide on one option line. #326 edits `device/cheetah/device.conf`, one of #320's boot-file sources, so merged after the staging it would make the nightly skip device-cheetah. *Check:* rerun `git merge-tree` for related PRs each round, intersect each diff with the other's source list (`tools/stage-boot-files --sources <codename>`), and order staging after both merge. Extends L-253. *From:* #320 with #324 and #326, rounds 38b-38c, 2026-11-02.
-- **L-424. A shared tool that gains a required input breaks every open PR whose test calls the real tool with its own fixture.** #326 made `release-upload` require the `.tar`; #324's `tests/release` builds a bundle by hand and runs the real tool, so the pair turns main red though each is green alone. *Check:* `git grep -n '<tool>' <each open PR head> -- tests/`, rebuild those fixtures against the new tool, and give the merge order in both reviews. Extends L-104 and L-214. *From:* #326 with #324, round 38, 2026-11-02.
-- **L-426. Two open PRs that bump a package to the same version merge
-  silently, in either order.** Both write the same `version` line, so `git
-  merge-tree` shows no conflict and the second merge ships new contents
-  under a published version: #407 and #403 (device-tegu 0.2.9), #389 and
-  #403 (omamobile-modem 0.1.17), #400 and #403 (device-raven 0.1.31). And a
-  "merging at version X" in our own comment goes stale: #373 took the 0.3.29
-  we had promised #367. *Check:* each round, list `packages/*/version` on
-  every open PR head and flag equal values; before every squash, compare the
-  branch's file and subject with `git show
-  origin/main:packages/<p>/version`. Extends L-12, L-217 and L-404. *From:*
-  #407, #389, #400, #367, round 39, 2026-11-03.
-  Again in round 46, in most of the round's reviews: #553 and #557 both claim
-  omamobile-shell 0.2.108 with a clean `merge-tree` including `version`; #539
-  and #542 claim 0.2.107, which main already shipped; #371 collided on four
-  packages at once. The rule since: the maintainer sets every version by hand
-  at merge (file and squash subject), and each review lists the collisions it
-  found rather than asking the contributor to renumber.
-- **L-427. A change under a boot-files device package's `src/` makes its
-  staged boot files stale, and that strands a sibling's new dependency on
-  it.** `tools/stage-boot-files` hashes `packages/<device>/src`, so #403's
-  `reboot-to.c` holds device-cheetah back from the nightly until the
-  maintainer restages; #371 makes modem-sit require a policy only the new
-  device-cheetah provides, so publishing #371 first would break `omarchy
-  update` on every 7 Pro. *Check:* `tools/stage-boot-files --sources
-  <codename> | grep <touched path>`; if listed, put the restage in the merge
-  plan before any dependent PR. Extends L-420 and L-423. *From:* #403 with
-  #371, round 39, 2026-11-03.
-  Again in round 45: overlays count too. #517 renamed two nodes in cheetah's
-  `aoc-sound-test.dtso` (listed in `DTB_OVERLAYS`) and bumped nothing because
-  the package directory didn't change; the merge plan pairs such a PR with the
-  device package's next version and a restage, and names the boot that checks
-  the new DTB.
-- **L-428. `Fixes #N` on a PR that answers part of an issue closes the rest
-  at merge.** #403 deferred #390's second point (an inhibitor left after a
-  failed start) and still said "Fixes #390". *Check:* read the issue's
-  comments for each distinct report; ask for "Part of #N" or a new issue.
-  *From:* #403, round 39, 2026-11-03.
-- **L-429. One author's PRs with the same head commit are one PR, and a fix
-  they say is done may sit on another branch of their fork.** #412 and #231
-  both pointed at `8f2dc60d`, so #412's sources couldn't be in it; #231's
-  format fix had been committed a day earlier on a side branch and reached
-  the PR only as a merge. *Check:* at the start of a round compare
-  `headRefOid` across an author's open PRs, and when "done" isn't in the
-  head, `git ls-remote <fork>` for the commit. Extends L-29 and L-248.
-  *From:* #412 with #231, round 39, 2026-11-03.
-- **L-430. Siblings that add blocks to one board file get `merge-tree`
-  re-run every round, with and without the disputed commit.** Kernel #162's
-  sound card and #187's Wi-Fi regulator both add a root block at the end of
-  `zumapro-tegu.dts`; an earlier "merges cleanly" held only without the
-  card. *Check:* `git merge-tree` of each pair on today's base, both ways,
-  and keep the resolved file in the review. Extends L-253 and L-423. *From:*
-  kernel #162 with #187, round 39, 2026-11-03.
-  Again in round 45: round 44's "#503 and #484 merge cleanly" stopped holding
-  after #503's rework, whose `sda` branch conflicts with #484's whole-disk
-  rule; a "merges cleanly" in our own comment is re-checked after every
-  rework.
-- **L-431. A conflict resolution that keeps both sides' tests runs both
-  suites in the order they end up in.** Resolving #288 by appending main's
-  `--no-checkpatch` test after #288's checker tests left it running on a
-  tree with no commits to check, and it failed; the same blocks in the other
-  order pass. *Check:* after any resolution that keeps both sides, run the
-  touched suites on the merged tree, and read what state each block leaves
-  for the next. Extends L-184. *From:* the merges of #287 and #288, round
-  39, 2026-11-03.
-- **L-432. A squash merge carries a body that says why.** Three round-39
-  merges went in with `--body ""` and landed with a subject only; main isn't
-  rewritten for that. *Check:* every `gh pr merge --squash` gets
-  `--body-file` written from the PR's own commit message (with record ids or
-  merge noise removed, L-372), and no squash runs without one. Extends
-  L-372. *From:* #408, #369, #411, round 39, 2026-11-03.
-- **L-477. A rebase over a merged PR that took the same version can drop or
-  equal a stacked PR's bump, and its dependency is then met by the wrong
-  package.** #371's device-cheetah stayed at 0.1.44 with a new `provides`
-  after #416 shipped 0.1.44 without it, and its device-tegu bump vanished
-  after #407 shipped 0.2.9, so its own `>=0.2.9` dependency is met by the
-  published package without the feature. *Check:* in every range-diff after
-  a rebase, grep the changed commits for removed or equal `version` hunks,
-  and confirm each changed package's version is above main's. Extends L-404,
-  L-426 and L-427. *From:* #371 with #416 and #407, rounds 40-41.
-- **L-478. Two open PRs that edit the same package test file pass CI
-  separately but are never tested together.** #389 and #424 both edit
-  `omamobile-modem/test/all`, and CI builds each against main only. *Check:*
-  run the suite on `git merge-tree --write-tree <A> <B>` before merging the
-  second. Extends L-431. *From:* #389 with #424, round 40, 2026-11-04.
-- **L-479. Every round, open PRs on one SoC are checked for new clock IDs in
-  the same CMU block, not only for textual conflicts.** #200's CMU_TOP 22-27
-  and #157's 22-34 share a block of `google,zuma.h`, and `merge-tree`
-  auto-merged it with both. *Check:* `git diff <base> <head> --
-  include/dt-bindings/clock/<soc>.h | grep '^+#define'` per open PR, grouped
-  by CMU block. Extends L-384. *From:* kernel #200 with #157, round 41,
-  2026-11-05.

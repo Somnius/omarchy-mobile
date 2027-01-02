@@ -3,9 +3,10 @@
 #include <QObject>
 #include <QVariantMap>
 #include <QStringList>
+#include <QDeadlineTimer>
 #include <QHash>
 
-// Runs the source-owned backend scripts (display, charge, accessibility, pin; the table at the top of
+// Runs the source-owned backend scripts (display, charge, accessibility, apps, services, pin; the table at the top of
 // actionrunner.cpp) with a fixed argument list and no shell. Pages call run();
 // the JSON the script prints comes back through finished(), always from the event loop and never before run()
 // has returned its id. The PIN page passes its input on stdin only; it is never an argument and never logged.
@@ -21,6 +22,10 @@ public:
     // change finishes either way) finds the outcome here when it is opened again. Taking clears it.
     Q_INVOKABLE bool pending(const QString &tool, const QString &verb) const { return m_pending.value(key(tool, verb)) > 0; }
     Q_INVOKABLE QVariantMap takeLastResult(const QString &tool, const QString &verb) { return m_last.take(key(tool, verb)); }
+    // No new action for a while: a PIN change whose outcome is unknown may still be running. The page that is opened
+    // again has to know, so it is kept here. held() is the seconds left.
+    Q_INVOKABLE void hold(const QString &tool, int seconds) { m_hold.insert(tool, QDeadlineTimer(seconds * 1000LL)); }
+    Q_INVOKABLE int held(const QString &tool) const { const auto it = m_hold.constFind(tool); return it == m_hold.cend() ? 0 : int((it->remainingTime() + 999) / 1000); }
 signals:
     // verb is the first argument (get, set, change, status): a page told apart its own requests by id only,
     // and an old page's request finishing under a new page was taken for the new page's.
@@ -32,5 +37,6 @@ private:
     int m_next = 0;
     QString m_dir = QStringLiteral("/usr/lib/omamobile-settings/backends");
     QHash<QString, int> m_pending;
+    QHash<QString, QDeadlineTimer> m_hold;
     QHash<QString, QVariantMap> m_last;
 };

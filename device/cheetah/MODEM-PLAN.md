@@ -2743,9 +2743,10 @@ What the packages now do, opt-in and nothing enabled by them:
   leaves it, so a hang after ONLINE can't become a reset loop. A CP crash
   with the host alive keeps the unit running (the watcher records it) and
   ends in a normal stop at the reboot: the next boot starts again.
-  Recovery after a refusal: read the last boot's journal, then
-  `omamobile-modem-start --retry` (clears both and starts, outside the
-  unit) or `rm` the marker and `systemctl start omamobile-modem`.
+  Recovery after a refusal: read the last boot's journal, then `rm` the
+  marker and reboot. Starting only `omamobile-modem` leaves
+  `omamobile-sitd` down (#1239), and `omamobile-modem-start --retry`
+  (clears both and starts) runs the modem outside the unit sitd needs.
 - Nothing restarts the modem in place: `Restart=no` on the modem unit and
   sitd; `sit-data` and `mmd` restart themselves only (routes and a D-Bus
   bridge).
@@ -2912,16 +2913,16 @@ it can't or shouldn't start the modem.
   if the retry's boot ends unclean too, the next boot finds the stale
   marker with the copy still beside it (no clean stop since the last
   refusal), keeps the marker, makes no second copy, and refuses "(held)",
-  as does every boot after until `omamobile-modem-start --retry` (which
-  clears both markers and the copies) or `rm /var/lib/omamobile/modem-up*`
-  and `systemctl start omamobile-modem`. A clean stop of this boot's
+  as does every boot after until `rm /var/lib/omamobile/modem-up*` and a
+  reboot (`omamobile-modem-start --retry` clears both markers and the
+  copies too, but starts the modem without sitd). A clean stop of this boot's
   marker (`--stopped`, the reboot's shutdown) removes the copies too, so
   the count starts over. A flat battery or one forced reset therefore
   costs one boot's modem; a phone that hangs or resets because the modem
   is up stops after the second, instead of resetting on every other boot
   for ever with only a tile line in between. The hard stop from the first
   unclean end is the owner's choice: `touch /etc/omamobile/modem-hold`,
-  and the marker stays until `--retry` or `rm`. The bring-up latch
+  and the marker stays until `--retry`, or `rm` and a reboot. The bring-up latch
   (`modem-bringup-started`) keeps its hard stop: a hang in the bring-up
   itself is the one case nothing should repeat on its own.
 - **The tile says why.** Each refusal leaves one short line in
@@ -3040,7 +3041,7 @@ tools/phone-ssh 'sleep 120; systemctl is-active omamobile-modem omamobile-sitd o
 tools/phone-ssh 'touch /etc/omamobile/modem-hold; printf "%s boot %s\n" "$(date -Is)" 00000000-0000-0000-0000-000000000000 > /var/lib/omamobile/modem-up; sync'
 tools/phone-ssh 'sync; (sleep 1; reboot-to omamobile) >/dev/null 2>&1 &'
 tools/phone-ssh 'sleep 120; systemctl is-active omamobile-modem; journalctl -b -u omamobile-modem -o cat | grep -E "stays off|moved"; ls -l /var/lib/omamobile/modem-up; cat /run/omamobile/modem-refused'
-#   pass: failed; "stays off until omamobile-modem-start --retry"; the marker still in place; "(held)"
+#   pass: failed; "stays off until you rm ... and reboot" (before 0.1.31: "until omamobile-modem-start --retry"); the marker still in place; "(held)"
 #   then: rm -f /etc/omamobile/modem-hold /var/lib/omamobile/modem-up; reboot; the modem starts (as B9)
 #   stop: "moved" (the flag wasn't read: its path, /etc/omamobile/modem-hold)
 #   rollback: as B8
@@ -3874,3 +3875,30 @@ panel goes dark; then M6.4 (20 sleeps through the shell's auto-sleep, the
 modem registered and a ping over `rmnet` after each, no UFS line) and M6.5
 (a day of use with the modem up). Then DEVICES' Suspend cell moves to
 "works".
+
+## 8. The eSIM on sitd's stack (`sim_slot`): first run on the 7 Pro (2026-12-01)
+
+A contributor's Pixel 7 Pro (#1207), `uname -r`
+`7.3.0-rc6-omamobile-push1-gf0d56c0ca7a7`, radio g5300q-260317: no card in
+the tray, a data-only travel profile enabled on the eSIM, `ims = no`.
+sitd was the pull request's first version, where `auto` was still the
+default and the mapping had no 30 s limit of its own.
+
+- **Before the change:** "No ready USIM within 120 s (no SIM card
+  detected)", with the eSIM's USIM ready on `umts_ipc1`.
+- **`auto`, with logical slot 0 put on the tray by hand first:** slot status
+  `(0, 1, True, True, 255), (1, 0, False, False, 0)` (physical slot, card
+  state, eUICC, profile, logical slot); "this stack now uses the eUICC
+  (physical 0)"; the USIM ready (type 2, state 5) 3 s later. It registered
+  roaming on LTE, the internet bearer came up, and an HTTP request over
+  `rmnet0` returned 200.
+- **A start with the mapping already on the eSIM:** "already this stack's
+  SIM", nothing sent.
+- **A stale answer:** a slot status read while a mapping was still settling
+  gave the old mapping, and the start then waited 120 s on the empty tray.
+  The one check again, 10 s into the SIM wait, is there for that.
+- **Not run on this phone:** the merged version (`modem` as the default, the
+  30 s limit, the `ipc1.lock` check), a card in the tray together with an
+  eSIM profile, a sitd restart on the same modem boot after a mapping, and
+  `nv-overlay diff` before and after one. These come before any phone gets
+  `auto` by default.

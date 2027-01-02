@@ -25,11 +25,25 @@
         "page": "accessibility"
       },
       {
-        "id": "pin",
-        "title": "Change PIN",
-        "detail": "The lock screen PIN",
+        "id": "apps",
+        "title": "Apps",
+        "detail": "Installed apps, open them, package and version",
+        "icon": "system",
+        "page": "apps"
+      },
+      {
+        "id": "services",
+        "title": "Services",
+        "detail": "What runs behind Wi-Fi, Bluetooth, sound and cellular",
+        "icon": "system",
+        "page": "services"
+      },
+      {
+        "id": "security",
+        "title": "Security & privacy",
+        "detail": "What protects this phone",
         "icon": "pin",
-        "page": "pin"
+        "page": "security"
       },
       {
         "id": "about",
@@ -79,8 +93,28 @@
     "title": "Accessibility",
     "rows": []
   },
+  "apps": {
+    "title": "Apps",
+    "rows": []
+  },
+  "services": {
+    "title": "Services",
+    "rows": []
+  },
+  "security": {
+    "title": "Security & privacy",
+    "rows": [
+      {
+        "id": "pin",
+        "title": "Change PIN or password",
+        "detail": "How this phone unlocks",
+        "icon": "pin",
+        "page": "pin"
+      }
+    ]
+  },
   "pin": {
-    "title": "Change PIN",
+    "title": "PIN or password",
     "rows": []
   }
 }

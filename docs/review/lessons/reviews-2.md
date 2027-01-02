@@ -3,6 +3,205 @@
 
 Part of [the review lessons](../LESSONS.md), which says how they are used and how they grow.
 
+- **L-1151. Two open PRs that place a new item at the same QML anchor
+  expression collide on screen, whatever git says.** #994 moves the unread
+  count to `callChipPill.visible ? callChipPill.right : clockText.right`;
+  #1014 puts a recording chip at the identical expression with `z: 2`. Git
+  reported a conflict only because #994 also moved a block; a resolution that
+  kept both PRs' lines would compile and draw one item over the other.
+  *Check:* for a shell PR that adds or moves an item by `anchors.*:`, `git
+  grep -nF '<the anchor expression>'` over every open head that touches the
+  same QML file, and write the chained anchor into both reviews. Extends L-104
+  and L-722. *From:* #994 with #1014, round 66, 2026-11-23.
+- **L-1117. Agreeing on "one helper for both" moves three things besides the
+  code: an optional dependency becomes a versioned one, the helper's
+  exit-status protocol has to be mapped to the caller's result format, and the
+  merge order is fixed.** On #630 the page's `optdepends` on the shell, the
+  runner's JSON-only reading of results and #954's status 75 would each have
+  surfaced one round apart if only "drop the page's own copy" had been
+  confirmed. *Check:* when confirming a consolidation, list the caller's
+  `depends`, how it reads results, and each exit status and stream of the
+  helper, in the same comment. Extends L-987, L-819 and L-911. *From:* #630
+  with #954, round 65, 2026-11-21.
+- **L-1116. When a contributor declines to delete a secret from an edit
+  history, the review stops asking and puts the admin's own delete to the
+  maintainer, with the author's reason beside it.** #630's author answered the
+  third request with a plain no (a throwaway value on a development phone); a
+  fourth request would only repeat the earlier rounds, while L-930 already
+  says an admin can remove one revision without the author. *Check:* re-read
+  the history through the API with the digits masked, name the revision by its
+  timestamp, and write the two options (delete it yourself, or close the point
+  on the author's word) into the maintainer's list, not into another request.
+  Extends L-930 and L-688. *From:* #630, round 65, 2026-11-21.
+- **L-1104. Two follow-ups invited in one review, on one function, conflict
+  with each other; say the order when inviting them.** Round 63 named two gaps
+  in `scan_identifiers`; the two PRs arrived an hour apart, each clean against
+  main, and conflict on the line both needed. *Check:* when a review invites
+  more than one follow-up in the same function, name which goes first, and at
+  the next round build the combination once and run both PRs' tests on it.
+  Extends L-104 and L-253. *From:* #959 with #961, round 64, 2026-11-21.
+- **L-1103. A request for a run on a contributor's phone is checked against
+  every hold we have placed on that phone.** Kernel #218's "one more boot" and
+  #839's first-boot test both wait behind the pause asked on #714; a review
+  that repeats the request without naming the hold asks for something its own
+  author has forbidden. *Check:* before writing "please run", `gh pr list
+  --author <login>` in both repositories and grep our last comments for
+  "don't", "pause" and "until I"; name the hold and the order in the comment.
+  Extends L-1044, L-557 and L-284. *From:* kernel #218 with #714 and #839,
+  round 64, 2026-11-21.
+- **L-1102. When a contributor repairs an undone commit by cherry-picking it
+  back, the proof is the patch id, and the squash body is written by hand.**
+  #917's re-applied commit and main's original have one `git patch-id
+  --stable`, which closes L-1028's point in one line; but a COMMIT_MESSAGES
+  squash would then land that commit's subject, body and trailers a second
+  time under another PR's title, and credit its author for a change main
+  already has. *Check:* `git show <c> | git patch-id --stable` for both; `git
+  log --format='%an %s%n%(trailers:only)' base..head`; leave the re-applied
+  commit's message and trailers out of the squash body. Extends L-1028, L-312
+  and L-481. *From:* #917, round 64, 2026-11-21.
+- **L-1101. A conflict in a one-line-per-device table is first asked "which
+  row did main change?"; it can be the neighbour's.** #912's `docs/DEVICES.md`
+  conflict read as "#912 and something else both changed the 9a's row";
+  per-cell hashes at the base, main and the head showed main had changed no
+  cell of it, only the Pixel 8 Pro's row on the next line, which git folds
+  into the same hunk. *Check:* `git diff <merge-base> origin/main --
+  docs/DEVICES.md | grep '^[-+]' | cut -c1-60` before writing who collides
+  with whom, then the per-cell compare of L-836; the resolution is then
+  "main's file with the PR's row". Extends L-836 and C-43. *From:* #912, round
+  64, 2026-11-21.
+- **L-1085. A round's brief can call a PR unreviewed when an earlier round
+  posted on it; the thread decides.** Kernel #261 was listed as "no review";
+  its thread held a posted review of the same head from two days before.
+  *Check:* `gh api repos/<r>/pulls/N/reviews` and the earlier rounds' posted
+  files before starting a full first review, then review what changed since.
+  Extends L-34. *From:* kernel #261, round 63, 2026-11-20.
+- **L-1080. A contributor's "refresh against upstream" merge commit is proved
+  by comparing its tree with the automatic merge.** `git merge-tree
+  --write-tree <old head> <merged main>` gives the tree git would make; `git
+  diff --stat <that tree> <new head>` then lists exactly what was resolved or
+  changed by hand (for #581, four README lines), and identical blobs for the
+  PR's own files carry the earlier phone runs over without a re-test. *Check:*
+  run both commands for every merge commit a contributor adds after a "ready"
+  review, before reading anything else. Extends L-45, L-287 and L-357. *From:*
+  #581, round 63, 2026-11-20. (Extended 2026-11-24: the same proof works for a
+  contributor's own rebase that follows our prepared resolution, even when the
+  base moved in between. On kernel #195, `git merge-tree --write-tree <new
+  base> <our rebuilt commit>` gave a tree identical to the author's head two
+  merges later, so our DTB comparison and gate carried over in one command;
+  `git diff --stat <that tree> <head>` empty means the rebase is ours. *From:*
+  kernel #195, round 67.)
+- **L-1073. A new commit on a PR is checked against the list of open points
+  before it is read as progress, and a commit that answers the sibling PR's
+  question says nothing about this one's.** #829 gained a commit a day after
+  three numbered requests; it answered a question from kernel #202 and left
+  the overlay file byte-identical. *Check:* `git rev-parse <old head>:<file>
+  <new head>:<file>` for each file a request named, before reading the new
+  commit. Extends L-287 and L-688. *From:* #829 with kernel #202, round 63,
+  2026-11-20.
+- **L-1059. A new-device issue that asks "is anyone already working on this?"
+  is answered the day it is opened, after a search for the codename.** #913
+  asked and said its author would pause; #567 had added the same
+  `device/<codename>/` nine days earlier; nobody replied, and two days later a
+  second port of the directory existed, with a descriptor that disagrees and a
+  lost `userdata` that #567's notes had already explained. *Check:* at issue
+  intake and at the start of each round, `gh pr list --state open --search
+  "<codename>"` in both repositories and `gh issue list --search
+  "<codename>"`; link the two owners before either flashes. Extends L-720,
+  L-557 and L-520. *From:* #914 with #913 and #567, round 63, 2026-11-20.
+- **L-1052. A rebase-only push on a PR we called ready is proved by blob ids
+  for the files that carry the work, and by diffing the two diffs for a hunk
+  whose surroundings main changed.** On #651, three `git rev-parse <old>:<f>
+  <new>:<f>` pairs and `diff <(git diff oldbase old -- f | grep '^[-+]') <(git
+  diff newbase new -- f | grep '^[-+]')` carried three rounds of mutation
+  tests over in a minute. *Check:* GraphQL's `HeadRefForcePushedEvent` for the
+  old head, then those two commands; re-run only the suite, not the mutations.
+  Extends L-122, L-274 and L-646. *From:* #651, round 63, 2026-11-20.
+- **L-1049. A guard rule change is checked against open PRs that assert the
+  old rule in a checker, not only against those that conflict.** #916's
+  `phone-smoke` row requires disk `ro` 1, merges cleanly with #484 and would
+  fail on every phone #484 targets afterwards. *Check:* `gh pr list --search
+  "<guard term>"`, then grep each head's `tools/phone-smoke` and tests for
+  `/ro` reads on whole disks. Extends L-721 and L-424. *From:* #484 with #916
+  and #919, round 63, 2026-11-20.
+- **L-1045. A PR held for a reporter's rerun is re-read against that rerun and
+  against the upstream version phones moved to in the meantime, before it is
+  "brought up to date".** #440 was merged up to main and renumbered with two
+  negative reruns on its issue and Omarchy 4.5's lock, which pauses
+  fingerprint retries while blank, now on every phone; there the change only
+  lengthens the claim held after blanking. *Check:* for every PR whose body
+  says "the reporter's measurement decides", read the issue's comments since
+  the PR's first push, and re-derive the change's effect in the pinned
+  upstream version (`bsdtar -xf` the cached signed package, read the handler).
+  Extends L-435, L-519 and L-555. *From:* #440 with issue #422, round 63,
+  2026-11-20.
+- **L-1035. A "don't fail on a missing directory" request made of a default-on
+  check is re-read when the check becomes opt-in.** What was fail-safe for
+  everyone is fail-open for the one who asked for the check. *Check:* when a
+  rework changes who a check runs for, list our earlier requests about its
+  failure behaviour and re-derive each for the new audience. Extends L-31 and
+  L-519. *From:* #855, rounds 60 and 63, 2026-11-20.
+- **L-1031. Two open PRs that state opposite rules for one flag are a design
+  conflict even where a third case lets them coexist; the review of each names
+  the state the other leaves.** #484 says "no disk's own flag is ever set";
+  #919 sets `sda`'s when the allowlist is closed, and #916 then checks every
+  disk's flag on a RAM-only phone, which #484's boot LUNs would fail. *Check:*
+  for each open PR touching `ufs_ro_pass`, write the (node, disk flag,
+  partition flag) triple it leaves per LUN for each mode (allowlist, closed,
+  NFS), and lay the tables side by side before giving a merge order. Extends
+  L-430 and L-721. *From:* #919 with #484 and #916, round 63, 2026-11-20.
+- **L-1028. A PR's diff against its merge base is read for hunks that undo a
+  commit already in that base, and a clean `merge-tree` says nothing about
+  it.** #917's base contained a day-old fix; the head had the file as it was
+  before it, so GitHub showed "mergeable", CI was green (the tests that would
+  have failed were removed in the same diff) and the fix would have been
+  reverted under a title about another phone. *Check:* `git log --format=%h
+  <merge-base> -5 -- <each touched file>`, then for each of those commits `git
+  show <c> -- <file> | grep '^+'` against the head's file; or try `git
+  cherry-pick -n <c>` on the head: a commit that is in the base and still
+  applies cleanly has been undone. Extends L-252 and L-357. *From:* #917,
+  round 63, 2026-11-20.
+- **L-1021. A PR that was "message only" last round is diffed by stat against
+  the reviewed head before its message is read.** Kernel #249's five
+  force-pushes after the review were described as message fixes with identical
+  trees, which was true of the last push and of the DTS; an earlier push had
+  added a Makefile line that turns on DTB symbols for the board. *Check:* take
+  the reviewed head from the last round's file, `git diff --stat <reviewed
+  head> <head>`, and for every file not in the previous list read the hunk and
+  look for its sentence in the commit message; GraphQL's
+  `HeadRefForcePushedEvent` lists the pushes in between. Extends L-274, L-287
+  and L-743. *From:* kernel #249, round 63, 2026-11-20.
+- **L-1004. Two pull requests with the same fix are compared by what else they
+  carry (version, kind of test, evidence), and the one that doesn't land is
+  credited in the other's squash body.** #904 and #911 change one line
+  identically; they differ in a behavioural check against a source grep and in
+  the version bump. *Check:* `git diff <A> <B> -- <the fixed file>` to confirm
+  only comments differ, then compare tests and `version`, and carry a
+  `Co-authored-by` for the earlier author. Extends L-720 and L-481. *From:*
+  #904 with #911, round 63, 2026-11-20.
+- **L-1003. Before suggesting a simpler form of a contributor's guard, run the
+  simpler form once.** That `Qt.callLater(f)` folds repeated calls is in Qt's
+  documentation, but whether it holds for a QML-declared function reached as
+  `root.f` was worth ten lines: a core-application QML file run with `qml
+  --apptype core` printed one rebuild for ten signals on Qt 6.12.0. *Check:* a
+  QML file with no window under the review's scratch folder, and the result
+  quoted in the comment with the Qt version. Extends C-34 and L-229. *From:*
+  #905, round 63, 2026-11-20.
+- **L-1002. The head a posted review is attached to can be newer than the head
+  the review read.** Round 62's file for #888 named one head; GitHub recorded
+  the review on the next, pushed in between, and the seven lines between them
+  had no reader until the following round. *Check:* at the start of a
+  follow-up round compare the earlier review file's head with `gh api
+  repos/<r>/pulls/N/reviews --jq '.[].commit_id'`, and diff the two when they
+  differ, before diffing "since the last review". Extends L-34 and L-274.
+  *From:* #888, round 63, 2026-11-20.
+- **L-987. When a tool gains a mode "for the tests" beside a page that
+  carries its own copy of the same logic, the review asks which one is the
+  writer.** #954's `--change` and #630's `pin.py` both drive `passwd` in a
+  pty, with different length limits and different rules for a slow `passwd`.
+  *Check:* `git grep -n 'pty.fork\|/usr/bin/passwd'` over the open heads of
+  one author's PRs for the feature, lay the limits and timeouts side by side,
+  and put the question of one helper to the maintainer in both reviews.
+  Extends L-709 and L-720. *From:* #954 with #630, round 63, 2026-11-20.
 - **L-977. Notes for a release that didn't ship are closed with their PR and
   removed from main when the respin's notes land.** #479 sat open for eleven
   days after 2026.11.08 shipped, and main still carried `2026.11.03.md` with a
@@ -211,200 +410,3 @@ Part of [the review lessons](../LESSONS.md), which says how they are used and ho
   maintainer's run, list the open PRs that touch its files and put it first in
   the round's merge order, or run the test before merging any of them. Extends
   L-253 and L-719. *From:* kernel #181, round 60, 2026-11-17.
-- **L-839. A request left open on a PR at the top of an unmerged stack is
-  re-listed when the stack's bottom is reviewed.** Kernel #120's message fix
-  and our own 7 Pro capture sat for 20 days because #63 and #103 were the
-  active threads. *Check:* when reviewing a stack's bottom PR, `gh pr list
-  --search` for PRs whose head contains it and carry their open points into
-  the same round. Extends L-196 and L-688. *From:* kernel #120 with #63 and
-  #103, round 60, 2026-11-17.
-- **L-838. "The contributor replied" is checked for who replied and whether
-  the head moved.** On kernel #120 the new comment was a third party's data
-  from another phone on an unpublished tree; the author's two open points, 20
-  days old, were untouched. *Check:* `gh pr view --json comments` for each new
-  comment's `author.login` against the PR's author, the force-push events
-  since our last comment, and `git log -1 --format=%cI <head>`; list our open
-  requests against the head before reading the new comment as an answer.
-  Extends L-34 and L-688. *From:* kernel #120, round 60, 2026-11-17.
-- **L-837. When main fixed the sentence a PR also fixes, the rebase drops the
-  PR's hunk.** #98's WIFI-PLAN line and main's said the same thing in
-  different words. *Check:* read both sides of a docs conflict for meaning
-  before asking for "both"; name the side to keep. Extends L-184 and L-556.
-  *From:* #98, round 60, 2026-11-17.
-- **L-836. A one-line-per-device table row conflicts whenever two PRs change
-  different cells of it, and the review hands over the answer cell by cell.**
-  #98's Bluetooth cell and #751's Wi-Fi cell are the same line of DEVICES.md,
-  and the Wanted row repeats both. *Check:* split the row on ` | ` at the
-  base, main and the head, list which cells each side changed, and write
-  "main's row with this PR's cell N" in the comment; do the same for the
-  Wanted row (L-132). Extends L-184 and L-354. *From:* #98 with #751, round
-  60, 2026-11-17.
-- **L-828. A tested commit that a force-push took off the PR branch is fetched
-  by its full id and diffed by tree.** #438's run was on a commit two pushes
-  behind kernel #202's head; `gh api repos/<r>/commits/<short id>` gave the
-  full id, `git fetch <remote> <full id>:<own ref>` brought it, and `git diff
-  --stat <tested> <head>` showed two files, neither on the unit's path.
-  *Check:* resolve the short id through the API, fetch it into a ref of your
-  own, and compare blobs for the files the run exercised. Extends L-166, L-45
-  and L-646. *From:* #438 with kernel #202, round 60, 2026-11-17.
-- **L-814. Two PRs from one contributor that claim one version are also
-  checked against what that contributor's phone has installed.** #806's test
-  put a locally built `0.1.14-1` on the phone; #836's later package under the
-  same number would not install as an upgrade there, whatever order they merge
-  in. *Check:* read the sibling PR's test report for `pacman -Q` and give the
-  second PR the next number in its review. Extends L-426 and L-755. *From:*
-  #836 with #806, round 60, 2026-11-17.
-- **L-797. A plan PR that merges on "the points are in" leaves a list of what
-  its thread reported after the last push, and the safety part of that list
-  goes to the maintainer the same day.** #758's branch stopped at 04:21Z; by
-  15:01Z its thread held two SoC hangs on the published kernel, which #846 was
-  already citing and no issue or AGENTS line recorded. *Check:* at the merge
-  round, list every result posted after the head's commit time, ask for the
-  follow-up by name, and for any hang, reset or data loss on a published
-  kernel check that an issue exists (`gh issue list --search`) before the PR
-  closes. Extends L-266, L-339 and L-657. *From:* #758 with #846, round 60,
-  2026-11-17.
-- **L-790. A PR that merged main after a redesign of its file is reviewed as
-  `git diff origin/main <head>`, and its title and first commit are read
-  against that diff.** #841's 31 lines after #848 were a hoist of #848's own
-  checks; the commit body still said it replaced a check that main kept.
-  *Check:* `git merge-base origin/main <head>` equal to main's tip means the
-  two-dot diff is the whole change; then grep the first commit's body for
-  "replaces", "removes" and "only" and test each against the head. Extends
-  L-340 and L-372. *From:* #841 with #848, round 60, 2026-11-17.
-- **L-773. A PR that keeps a "switch off" copy of main's functions is merged
-  by hand onto today's main and tested under both switch values, even when
-  GitHub shows no conflict in that file.** #577's off block copies the old
-  `short_press`, so git applied #640's hunk (a new `panel_dark` and
-  `wait_screen_off`) to the copy: two `panel_dark` definitions, the helper
-  missing with the switch on, and main's new test failing there. *Check:* `git
-  merge --no-commit` in a scratch worktree, `grep -n '^[a-z_]*() '` for a name
-  defined twice, and each test with the switch on and off. Extends L-423 and
-  L-280. *From:* #577 with #640, round 52, 2026-11-11.
-- **L-772. A document an agent is told to read in full is kept small enough
-  to read in one go, and the reader reports what it actually read.**
-  `docs/review/LESSONS.md` had outgrown one read, and six of round 52's eight
-  reviewers read only its first 700 or 2,250 lines, which showed only when
-  they reported it. The lessons are now split into `docs/review/lessons/*.md`,
-  each fitting one read. *Check:* `tests/review-lessons` (it fails on a file
-  over 40 kB, a number used twice or missing, and an unlisted file), and each
-  review lists the lesson files it read, with their line counts. *From:*
-  round 52, 2026-11-11.
-- **L-745. "I'll set the version when I merge" is a push to the branch, not a merge option.** A squash lands the branch's files as they are, and a `version` equal to main's raises no conflict; #628 came back with both requests met and the version still at the number main had taken, as we had told its author to leave it. *Check:* when a draft promises a version at merge, the merge plan carries an explicit "push `<version>` to `<owner>:<branch>`" step before the squash, and the next round compares `git show <head>:packages/<p>/version` with main again. Extends L-426, L-404 and L-551. *From:* #628, #640, #642, round 51, 2026-11-11.
-- **L-722. A conflict with a same-day redesign of the same handler is reviewed
-  as "what does the PR still add", never resolved in a scratch merge.** #582
-  and #612 conflict with #643's Back (`BackLink.js`); taking #582's side drops
-  keyboard-first and terminals-go-home, and keeping both in #612 compiles and
-  puts Search ahead of the keyboard. *Check:* per conflicted file, list main's
-  behaviours the PR's side lacks, read main's header comment and the tests
-  that enumerate participants (`test/back-surfaces.py`'s `EXPECT`), and ask
-  for a rebuild on main with the PR's additions named. Extends L-184 and
-  L-431. *From:* #582 and #612 with #637 and #643, round 50.
-- **L-721. Two open PRs where one parses a line of a user's file and the other
-  rewrites it are a design conflict git doesn't show.** #581 reads `local
-  omarchy_monitor_scale = <number>` with a regex; #635 turns that line into a
-  function call, after which #581's helper defers at every login and writes no
-  defaults. *Check:* `git grep -n '<the line's left-hand side>'` over every
-  open PR head that touches the script seeding it, and say in both reviews
-  which merges first. Extends L-424 and L-478. *From:* #581 with #635, round
-  50.
-- **L-720. A second contributor's feature for a phone is checked against the
-  first owner's open draft for the same thing.** #626 and #374 both add a 9a
-  earpiece route, 10 dB apart and with different tuning. *Check:* `gh pr list
-  --search "<device> <feature>"`, grep the open drafts' diffs for the controls
-  the PR writes, and name the difference for the maintainer before either
-  merges. Extends L-169 and L-277. *From:* #626 with #374, round 50.
-- **L-719. A merge condition that waits for a rare failure to recur gets a
-  bound for the case where it doesn't.** We held kernel #224 for "one console
-  that places the core"; at about 1 in 150 sleeps the hang may not return for
-  nights, and absence can't meet a condition phrased as a console. *Check:*
-  when setting such a condition, say in the same comment how many clean cycles
-  with the instrumentation on are enough to merge without it. Extends L-440
-  and L-482. *From:* kernel #224, round 50.
-- **L-718. A guard change left without a version bump "for the merge" is
-  re-checked when its trigger merges.** #594's two blacklist lines had no
-  bump, harmless until kernel #237 merged the nodes that make udev load the
-  modules, the same day. *Check:* for a guard change without a version, list
-  what triggers the guarded thing (a DT node, a config line) and whether it
-  merged since the last round; if so, the bump and the merge go first. Extends
-  L-37 and L-442. *From:* #594 with kernel #237, round 50.
-- **L-690. A third party's failure report on a draft is checked against main
-  before the design discussion goes on.** On #582 a 9a owner reported that the
-  Escape dispatch main ships answers "key not found" under Hyprland 0.57,
-  after our round-48 comment had said every phone runs it and asked the author
-  to prove the failure. *Check:* grep main for the failing command
-  (`BackModel.js`), compare the version its comment names (0.56) with what
-  phones run (0.57.0), and put a reference-phone reproduction in the round's
-  decisions; a bug on main gets its own issue or PR. Extends L-520 and L-492.
-  *From:* #582, round 49, 2026-11-10.
-- **L-689. A commit-body line that starts with `#N` is deleted when a rebase
-  re-edits the message.** Git takes it for a comment: #389's `76dc2a29` lost a
-  line beginning "#398 added …" and now reads as a broken sentence. *Check:*
-  read the message hunks of every range-diff after a rebase; with
-  `COMMIT_MESSAGES` squashes the broken body lands on main unless the squash
-  body is written by hand. Extends L-312. *From:* #389, round 49, 2026-11-10.
-- **L-688. Requests left unanswered after a contributor's push are re-listed
-  in full in the numbered list, wording points included.** #330's four points
-  were posted five minutes before an unrelated correction and went unanswered
-  through two more pushes; "stock" was corrected on neither #330 nor #505
-  after round 48, having sat under "two wording points" at the end. *Check:*
-  `git grep -n` the exact strings each open point asked for (hashes, phrases,
-  the word) on the head, in the sibling PR's files too; when all are missing,
-  compare timestamps for a crossing before reading it as a refusal. Extends
-  L-648 and L-124. *From:* #330 and #505, round 49, 2026-11-10.
-- **L-687. A merge condition "shown not to be this PR's" names its
-  discriminator when it is set.** Kernel #224 waited on a comparison run
-  without its commits; at a failure rate near 1 in 150, with the unfixed bug
-  ending the comparison first, that run can't answer in a night, and the
-  thread drifted to "it isn't against this PR" by inference. *Check:* when a
-  merge waits on attributing a rare failure, estimate the runs needed from the
-  observed rate, and prefer evidence one failure can give (`pm_print_times`,
-  `pm_debug_messages`, `panic_on_rcu_stall`, a stack). Extends L-482. *From:*
-  kernel #224, round 49, 2026-11-10.
-- **L-686. A lesson that names an open PR is run as a check in that PR's next
-  round, not left as a note.** L-494 had named #403's `snprintf` in
-  `reboot-to.c` since round 42, but the thread never got it; linking the file
-  the no-bootctl way (two minutes, no network) made it a blocking finding.
-  *Check:* at the start of a later round, `grep -rn '#<N>'
-  docs/review/lessons` and run each check the hits name. *From:* #403, round
-  49, 2026-11-10.
-- **L-340. After a rework that narrows a PR to one device, the description and
-  the first commit still describe the old scope, and a squash publishes
-  them.** #135's body and first commit say the reorder and the rate in `state`
-  apply to every phone (cheetah 60 Hz); the second commit made both 9a-only.
-  *Check:* after a narrowing rework, read the body and every commit message
-  against the head's code, and have the maintainer write the squash body.
-  Extends L-279 and L-312. *From:* #135, round 29.
-- **L-339. A docs PR that grows after "ready to merge" is re-read push by
-  push, with a duplicate check.** #138 gained eight commits (166 lines) after
-  our near-final comment: the title went stale again, one paragraph landed
-  twice verbatim, and the new "next step" was an unattended run that accepts
-  watchdog resets with the modem up. *Check:* `git log <last reviewed
-  head>..<head>`, then `awk 'length>200' <file> | sort | uniq -d` for repeated
-  paragraphs, and grep the new text for "hands-free", "unattended" and "at the
-  price of". Offer a split when the late commits are another subject. Extends
-  L-274 and L-34. *From:* #138, round 29.
-- **L-338. A survey across open PRs uses `gh` or `ls-remote`, never a wildcard
-  fetch into the shared clone.** In round 29 a `git fetch origin
-  '+refs/pull/*/head:refs/remotes/origin-pr/*'` created 122 refs in the
-  maintainer's checkout (removed again, each checked by its reflog's creation
-  line). *Check:* survey with `gh api repos/<r>/contents/<path>?ref=<sha>`, or
-  fetch per-PR `review/prN-rR-<topic>` refs that go on the cleanup list.
-  Extends L-127 and L-194. *From:* round 29 (a near miss).
-- **L-337. A request to put an option in a device `kernel.config` is checked
-  against RELEASES first.** That fragment is for options that would break
-  another device, and only during bring-up: the release kernel (§4) is one
-  build from the shared fragment. We asked panther for `FT3658=m` there, which
-  no other phone minds, so a release kernel would have shipped panther without
-  touch. *Check:* before asking for a device-only config line, ask whether the
-  option can break another phone; if not, ask for it in
-  `kernel/configs/omamobile.config`, or say it's bring-up only and when it
-  moves. Extends L-31 and narrows L-314's last sentence; see C-21. *From:*
-  kernel #109 with #149, round 29.
-- **L-312. With `squash_merge_commit_message: COMMIT_MESSAGES`, a squash
-  carries every commit's body, including wording the review rejected.** #125's
-  first commit says "mark B successful on the first good boot after a flash",
-  the standing permission round 25 turned down. *Check:* `gh api repos/<r>
-  --jq .squash_merge_commit_message`, then read each commit body on a safety
-  PR; any body the final text contradicts means writing the squash body by
-  hand. Extends L-279. *From:* #125, round 27.

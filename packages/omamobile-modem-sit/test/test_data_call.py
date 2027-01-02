@@ -169,6 +169,25 @@ class LifecycleTests(unittest.TestCase):
                     self.response.unlink(missing_ok=True)
             self.assertEqual(handled, [sms], f'status {status}')
 
+    def test_signal_reports_do_not_prolong_the_wait(self):
+        # With the screen on, IND_SIGNAL_STRENGTH comes every second or so;
+        # nothing else for SETTLE_QUIET seconds is quiet.
+        clock = [0.]
+        def packet(ident):
+            return struct.pack('<BBHHxx', 2, 0, ident, 8 + 1) + b'\0'
+        modem = Modem()
+        for others, waited in (({}, 3), ({2: 0x070e}, 5)):
+            clock[0] = 0.
+            def next_indication(timeout=1):
+                clock[0] += 1
+                return packet(others.get(clock[0], 0x0906))
+            modem.next_indication = next_indication
+            handled = []
+            with patch.object(data_call, 'SETTLE_QUIET', 3), patch.object(data_call, 'SETTLE_LIMIT', 20), \
+                    patch('data_call.time.monotonic', side_effect=lambda: clock[0]), patch('builtins.print'):
+                data_call.settle(modem, 'after allowing data', handled.append)
+            self.assertEqual((clock[0], len(handled)), (waited, waited))
+
     def test_existing_ownership_prevents_setup(self):
         self.state.write_text('{}')
         modem = Modem()
@@ -219,6 +238,29 @@ class LifecycleTests(unittest.TestCase):
         self.assertFalse(data_call.paths(2)[0].exists())
         self.assertEqual(modem.sent[-1][0], 0x0600)
         self.assertNotIn(0x061b, [i for i, _ in modem.sent])
+
+    def test_2253_is_asked_again_once_in_the_short_form(self):
+        for short_status, active in ((0, True), (2253, False)):
+            modem = Modem(status=2253)
+            request = modem.request
+            def old_form_only(ident, payload=b'', **kwargs):
+                modem.status = short_status if len(payload) == 638 - 12 else 2253
+                return request(ident, payload, **kwargs)
+            modem.request = old_form_only
+            with self.subTest(short_status):
+                if active:
+                    data_call.activate(modem, APN)
+                else:
+                    with self.assertRaises(RuntimeError):
+                        data_call.activate(modem, APN)
+                setups = [p for i, p in modem.sent if i == 0x0600]
+                self.assertEqual([12 + len(p) for p in setups], [983, 638])
+                long, short = setups
+                self.assertEqual((long[0xf5 - 12], short[0xf5 - 12], short[0x105 - 12]), (2, 1, 1))
+                self.assertEqual(short[:0xf5 - 12] + short[0xf6 - 12:],
+                                 long[:0xf5 - 12] + long[0xf6 - 12:638 - 12])
+                self.assertEqual(self.state.exists(), active)
+            self.state.unlink(missing_ok=True)
 
     def test_deactivation_releases_only_an_allocated_pdu_session(self):
         self.device('rmnet0', '0x0')

@@ -25,9 +25,12 @@ const QHash<QString, ToolLimits> &toolLimits() {
         {"display", {}},
         {"charge", {}},
         {"accessibility", {}},
+        // the Apps list can be up to 64 KiB (backends/apps.sh cuts it below that)
+        {"apps", {2, 65536, 20000, {}}},
+        {"services", {3, 4096, 50000, {}}}, // eight units to ask, and a start waits for its service
         // A PIN change is never cut short early: omamobile-set-pin waits up to 15 s for each of passwd's
         // prompts and 60 s after the retype, and decides itself what to say when that runs out.
-        {"pin", {3, 4096, 20000, {{"change", 150000}}}},
+        {"pin", {2, 4096, 20000, {{"change", 150000}, {"check", 40000}}}},
     };
     return table;
 }
@@ -49,27 +52,35 @@ void ActionRunner::done(const QString &tool, const QStringList &args, const QVar
 
 int ActionRunner::run(const QString &tool, const QStringList &args, const QString &input) {
     static const QRegularExpression word("\\A[a-z0-9]{1,16}\\z");
+    // an app's desktop ID (org.foo.Bar, foo-bar): no slash, no leading dot or dash, no ".." (the backend checks it again
+    // and only matches it against the IDs it scans; it never builds a path from it)
+    static const QRegularExpression appId("\\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\\z");
     const int id = ++m_next;
     auto fail = [this, &tool, &args, id](const QString &why) { post(tool, args, {{"error", why}}, id); return id; };
     const auto row = toolLimits().constFind(tool);
     if (row == toolLimits().constEnd() || args.size() > row->maxArgs) return fail("unknown action");
     const ToolLimits &lim = *row;
     const int timeoutMs = args.isEmpty() ? lim.timeoutMs : lim.slowVerbs.value(args.first(), lim.timeoutMs);
-    for (const auto &a : args) if (!word.match(a).hasMatch()) return fail("bad argument");
-    // three PINs of omamobile-set-pin's 512 bytes at most, and their newlines
-    if (input.size() > 3 * 513) return fail("input too long");
+    for (qsizetype i = 0; i < args.size(); ++i) {
+        const QString &a = args.at(i);
+        // apps: the verb is a word, the second argument a desktop ID
+        const bool ok = (tool == "apps" && i == 1) ? appId.match(a).hasMatch() && !a.contains(QLatin1String("..")) : word.match(a).hasMatch();
+        if (!ok) return fail("bad argument");
+    }
+    // three of omamobile-set-pin's 511 bytes at most, and their newlines
+    if (input.size() > 3 * 512) return fail("input too long");
     if (!input.isEmpty() && tool != "pin") return fail("unexpected input");
     const QString &dir = m_dir;
     m_pending[key(tool, args.value(0))]++;
     auto *p = new QProcess(this);
-    // What bash would read from the environment before the script runs: a startup file, exported functions,
-    // options. The tools the scripts call are found in the system's directories and Omarchy's own (the display backend asks
-    // omarchy-hw-display); none of them is user-writable.
+    // What bash would read from the environment before the script runs: a startup file, exported functions, options.
+    // The pin tool also gets the system's PATH only; the others keep the session's, which an app opened from the Apps
+    // page is started with.
     auto env = QProcessEnvironment::systemEnvironment();
     for (const QString &name : env.keys())
         if (name.startsWith(QLatin1String("BASH_FUNC_"))) env.remove(name);
     for (const char *name : {"BASH_ENV", "ENV", "SHELLOPTS", "BASHOPTS", "CDPATH", "GLOBIGNORE"}) env.remove(QLatin1String(name));
-    env.insert("PATH", "/usr/bin:/bin:/usr/share/omarchy/bin");
+    if (tool == "pin") env.insert("PATH", "/usr/bin:/bin:/usr/share/omarchy/bin");
     p->setProcessEnvironment(env);
     p->setProgram("/usr/bin/bash");
     p->setArguments(QStringList{"-p", dir + "/" + tool + ".sh"} + args);
@@ -79,7 +90,7 @@ int ActionRunner::run(const QString &tool, const QStringList &args, const QStrin
         p->readAllStandardError();
         auto obj = QJsonDocument::fromJson(raw).object();
         if ((obj.isEmpty() || st != QProcess::NormalExit) && tool == "pin" && args.value(0) == "change")
-            obj = QJsonObject{{"error", QStringLiteral("the change did not report back: the PIN may or may not have changed. Try the new PIN first, then the old one.")}, {"unknown", true}};
+            obj = QJsonObject{{"error", QStringLiteral("the change did not report back: it may or may not have changed. Try the new one first, then the old one.")}, {"unknown", true}};
         else if (obj.isEmpty() || st != QProcess::NormalExit)
             obj = QJsonObject{{"error", QStringLiteral("the backend failed (exit %1)").arg(code)}};
         done(tool, args, obj.toVariantMap(), id);
