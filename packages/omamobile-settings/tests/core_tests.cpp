@@ -494,6 +494,24 @@ private slots:
         QVERIFY(p.text("cur").isEmpty() && p.text("next").isEmpty());
         QVERIFY(!slurp(dir.filePath("calls")).contains("change"));
     }
+    // what was typed is gone after two minutes without a key or ten seconds away, also when the phone slept meanwhile
+    void pinPageForgetsByTheClock() {
+        QTemporaryDir dir;
+        pinStub(dir, "pin", "5061");
+        PinPage p(dir.path(), stubs("off"));
+        QVERIFY2(p.page, qPrintable(p.error));
+        QTRY_COMPARE(p.text("type"), QString("pin"));
+        for (const auto &[what, seconds, gone] : {std::tuple{"lastKey", 100, false}, {"lastKey", 121, true}, {"lastKey", -7200, true},
+                                                  {"awaySince", 3, false}, {"awaySince", 11, true}}) {
+            p.begin("password"); p.enter("5061");
+            QTRY_COMPARE(p.text("step"), QString("new"));
+            p.page->setProperty(what, double(QDateTime::currentMSecsSinceEpoch() - seconds * 1000LL));
+            p.call("tidy");
+            QCOMPARE(p.text("step"), QString(gone ? "start" : "new"));
+            QCOMPARE(p.text("cur").isEmpty(), gone);
+            p.call("toStart");
+        }
+    }
     void pinPageSaysWhatHappened_data() {
         QTest::addColumn<QString>("next");
         QTest::addColumn<QString>("outcome");

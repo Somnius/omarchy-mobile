@@ -149,8 +149,19 @@ Item {
     Timer { id: arm; interval: 1000; onTriggered: page.armed = true }
     Timer { interval: 1000; repeat: true; running: page.waitLeft > 0; onTriggered: page.waitLeft-- }
     // What was typed doesn't stay: gone after two minutes without a key, or ten seconds after something else took over.
-    Timer { id: idle; interval: 120000; running: page.canGoBack; onTriggered: page.toStart() }
-    Timer { interval: 10000; running: page.canGoBack && Qt.application.state !== Qt.ApplicationActive; onTriggered: page.toStart() }
+    // By the clock, not by a timer's length: timers stand still while the phone sleeps. A clock that was set counts as gone.
+    property real lastKey: 0
+    property real awaySince: 0
+    onCanGoBackChanged: { lastKey = Date.now(); awaySince = 0 }
+    function tidy() {
+        if (!canGoBack) return
+        const now = Date.now(), away = Qt.application.state !== Qt.ApplicationActive
+        if (away && !awaySince) awaySince = now
+        if (Math.abs(now - lastKey) >= 120000 || (awaySince && Math.abs(now - awaySince) >= 10000)) toStart()
+        else if (!away) awaySince = 0
+    }
+    Timer { interval: 1000; repeat: true; running: page.canGoBack; onTriggered: page.tidy() }
+    Connections { target: Qt.application; function onStateChanged() { page.tidy() } }
 
     component Words: SettingsLabel { color: backend.foreground; wrapMode: Text.Wrap; Layout.fillWidth: true }
     component Wide: SettingsButton { Layout.fillWidth: true; Layout.preferredHeight: Math.max(56, contentMinimumHeight) }
@@ -216,7 +227,7 @@ Item {
                     echoMode: page.shown ? TextInput.Normal : TextInput.Password
                     inputMethodHints: !page.letters ? Qt.ImhDigitsOnly | Qt.ImhSensitiveData : Qt.ImhSensitiveData | Qt.ImhPreferLatin | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
                     Accessible.name: page.step === "current" ? qsTr("Current PIN or password") : qsTr("New PIN or password")
-                    onTextEdited: { page.problem = ""; idle.restart() }
+                    onTextEdited: { page.problem = ""; page.lastKey = Date.now() }
                     onAccepted: page.submit()
                 }
                 Words { objectName: "pinProblem"; visible: text !== ""; text: page.problem; font.weight: Font.DemiBold }
