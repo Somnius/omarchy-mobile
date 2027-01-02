@@ -21,6 +21,8 @@ unknown model, and PanVK returns `VK_ERROR_INCOMPATIBLE_DRIVER`. See
 | `0006-*` | Upstream CSF NOP payload/type prerequisite |
 | `0007-*` through `0010-*` | Upstream architecture 11 XML, shared build, Gallium and PanVK support |
 | `0011-panfrost-add-Mali-G615-to-the-model-table.patch` | Upstream G615 entry (`PAN_PROD_ID(11, 8, 3)`, arch 11.8, variant 4) with the G715 counters, tile-buffer sizes and corrected rates; applies after `0005` |
+| `0012-*` | Upstream follow-up to 0008: the architecture 11 cases missing from the image modifier and command stream dump switches |
+| `0013-panvk-do-not-crash-without-modifier-info.patch` | PanVK crashed on creating a multisampled-render-to-single-sampled image with a DRM format modifier; the check is in Mesa 26.3.0 |
 | `test/all` | Offline checks: PKGBUILD/source checksums, `.SRCINFO`, patch series, the G615 row and (with `MESA_TARBALL=...`) zero-fuzz application to the 26.2.4 source |
 | `UPSTREAM.md` | Merge request text for upstream Mesa |
 | `.SRCINFO` | `makepkg --printsrcinfo` output |
@@ -35,13 +37,36 @@ unknown model, and PanVK returns `VK_ERROR_INCOMPATIBLE_DRIVER`. See
   - The `device-select` and `anti-lag` layers.
 - Only three split packages: `mesa`, `vulkan-panfrost` and
   `vulkan-mesa-implicit-layers` (which `vulkan-panfrost` depends on).
-- `pkgrel=1.7`. makepkg only accepts `integer[.integer]`, so the Omamobile
-  marker is in Mesa's version string instead: `26.2.4-arch1.1.7.omamobile7`.
+- `pkgrel=1.9`. makepkg only accepts `integer[.integer]`, so the Omamobile
+  marker is in Mesa's version string instead: `26.2.4-arch1.1.9.omamobile9`.
   That string shows up in `GL_VERSION` and in the `libgallium-*.so` file name.
 
 The other ALARM split packages (`vulkan-swrast`, `opencl-mesa` and so on)
 don't depend on `mesa`'s exact version. They can stay installed at
 `1:26.2.4-1`.
+
+## Flatpak apps don't use this build
+
+A Flatpak app brings its own Mesa: Flathub's
+`org.freedesktop.Platform.GL.default`, 26.2.8 on aarch64 for both the 25.08
+and 26.08 runtimes (as of 2026-12-25). It has no entry for the G710, so
+on the Pixel 7 family every Flatpak app renders on the CPU, GL and Vulkan
+alike: measured on a Pixel 7 Pro, where an app store sat at 173 % CPU
+(#1345). Apps from the package repositories are not affected. The G715
+phones (Pixel 8 and 9 families) probably have the same problem: its support
+is in Mesa 26.3, not in 26.2. Nobody has measured one yet.
+
+- **When it ends:** the G710 entry was merged into Mesa's main branch on
+  2026-12-11
+  ([!47267](https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/47267)),
+  after 26.3 branched, so Flathub gets it with Mesa 27.0 unless someone
+  backports it. Our patch 0002 isn't upstream, so the crash it fixes could
+  still appear there.
+- **Until then:** the reporter's own Flatpak GL extension, built from this
+  package's patches, works on their Pixel 7 Pro:
+  [omamobile-flatpak-gl](https://github.com/AndreJohans3n/omamobile-flatpak-gl),
+  selected with `FLATPAK_GL_DRIVERS=omamobile`. It takes about 420 MB and one
+  build per runtime. We don't build, ship or test it.
 
 ## Status
 
@@ -98,6 +123,11 @@ conformance, suspend and DVFS remain unverified. This branch takes the next
 free version after #500 and #1140 (`pkgrel=1.7`, `omamobile7`); a rebuild of
 that version is pending.
 
+0012 was added on 2026-12-27. Every patch applies with zero fuzz and the
+three packages build. In the 1.4 build the missing case ended in the v12
+handler, whose output matched v11's in a desk comparison, so no visible
+change is expected. It has not run on a phone yet.
+
 Vulkan on the G615 and G715 is **off by default** upstream unless
 `PAN_I_WANT_A_BROKEN_VULKAN_DRIVER` is set. Building PanVK's v11 path does
 not establish working Vulkan or conformance; do not enable that override
@@ -141,6 +171,7 @@ as a package default.
 | 0010, PanVK | [c66177bd](https://gitlab.freedesktop.org/mesa/mesa/-/commit/c66177bdc90e06aa336357da2e4de0aec6d127d6) | 41803 |
 | 0011, G615 model | [73210bf6](https://gitlab.freedesktop.org/mesa/mesa/-/commit/73210bf69dfa4cfb5d5c5b3b7c6c91a05209e2b6) | [41803](https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/41803) |
 | 0011, corrected rates | [b057153f](https://gitlab.freedesktop.org/mesa/mesa/-/commit/b057153fb11d130c5efe665cd0bc04bd1d9be737) | [44111](https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/44111) |
+| 0012, v11 switch cases | [c9c207bf](https://gitlab.freedesktop.org/mesa/mesa/-/commit/c9c207bfd3d389ad74d7ce723d244983c8b5fd0c) | [44659](https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/44659) |
 
 Patch 0005 combines Erik Faye-Lund's G715 model and Marc Alcala Prieto's
 rate fix, retaining their upstream review metadata separately. It omits
@@ -164,9 +195,9 @@ sudo pacman -S --needed base-devel
 gpg --recv-keys 57551DE15B968F6341C248F68D8E31AFC32428A6   # Eric Engestrom, signed 26.2.4
 cd packages/mesa
 makepkg -s                       # pulls the makedepends listed in the PKGBUILD
-sudo pacman -U mesa-1:26.2.4-1.7-aarch64.pkg.tar.zst \
-  vulkan-panfrost-1:26.2.4-1.7-aarch64.pkg.tar.zst \
-  vulkan-mesa-implicit-layers-1:26.2.4-1.7-aarch64.pkg.tar.zst
+sudo pacman -U mesa-1:26.2.4-1.9-aarch64.pkg.tar.zst \
+  vulkan-panfrost-1:26.2.4-1.9-aarch64.pkg.tar.zst \
+  vulkan-mesa-implicit-layers-1:26.2.4-1.9-aarch64.pkg.tar.zst
 ```
 
 Until Panthor exposes `/dev/dri/renderD128`, nothing changes visibly:
