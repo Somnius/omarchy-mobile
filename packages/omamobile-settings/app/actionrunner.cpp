@@ -26,6 +26,9 @@ const QHash<QString, ToolLimits> &toolLimits() {
         {"charge", {}},
         {"keyboard", {3, 32768, 20000, {}}}, // the layout list is long
         {"accessibility", {}},
+        // the Apps list can be up to 64 KiB (backends/apps.sh cuts it below that)
+        {"apps", {2, 65536, 20000, {}}},
+        {"services", {3, 4096, 50000, {}}}, // eight units to ask, and a start waits for its service
     };
     return table;
 }
@@ -40,14 +43,21 @@ int ActionRunner::run(const QString &tool, const QStringList &args) {
     static const QRegularExpression word("\\A[a-z0-9]{1,16}\\z");
     // keyboard takes layout lists (us,gr:polytonic), and switch-key names (alt_shift, ctrl_shift, caps, default)
     static const QRegularExpression kbdWord("\\A[a-z][A-Za-z0-9_:,-]{0,159}\\z");
+    // an app's desktop ID (org.foo.Bar, foo-bar): no slash, no leading dot or dash, no ".." (the backend checks it again
+    // and only matches it against the IDs it scans; it never builds a path from it)
+    static const QRegularExpression appId("\\A[A-Za-z0-9][A-Za-z0-9._-]{0,127}\\z");
     const int id = ++m_next;
     auto fail = [this, &tool, id](const QString &why) { post(tool, {{"error", why}}, id); return id; };
     const auto row = toolLimits().constFind(tool);
     if (row == toolLimits().constEnd() || args.size() > row->maxArgs) return fail("unknown action");
     const ToolLimits &lim = *row;
     const int timeoutMs = args.isEmpty() ? lim.timeoutMs : lim.slowVerbs.value(args.first(), lim.timeoutMs);
-    const auto &allowed = tool == "keyboard" ? kbdWord : word;
-    for (const auto &a : args) if (!allowed.match(a).hasMatch()) return fail("bad argument");
+    for (qsizetype i = 0; i < args.size(); ++i) {
+        const QString &a = args.at(i);
+        // apps: the verb is a word, the second argument a desktop ID; keyboard: layout lists and key names
+        const bool ok = (tool == "apps" && i == 1) ? appId.match(a).hasMatch() && !a.contains(QLatin1String("..")) : (tool == "keyboard" ? kbdWord : word).match(a).hasMatch();
+        if (!ok) return fail("bad argument");
+    }
     auto *p = new QProcess(this);
     // bash would run a startup file named by these
     auto env = QProcessEnvironment::systemEnvironment();
