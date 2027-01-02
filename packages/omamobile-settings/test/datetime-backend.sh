@@ -20,7 +20,7 @@ case "$*" in
   "list-timezones") [[ -n ${ZONES:-} ]] && { cat "$ZONES"; exit 0; }; printf 'Africa/Abidjan\nAmerica/New_York\nEurope/Athens\nEurope/Berlin\nUTC\nbad zone\n' ;;
   "set-ntp true")  [[ $mode == deny ]] && exit 1; [[ $mode == slow ]] && sleep 10; echo "$tz yes $can $sync $mode" > "$STATE" ;;
   "set-ntp false") [[ $mode == deny ]] && exit 1; [[ $mode == slow ]] && sleep 10; [[ $mode == stuck ]] || echo "$tz no $can $sync $mode" > "$STATE" ;;
-  "set-timezone "*) [[ $mode == deny ]] && exit 1; [[ $mode == slow ]] && sleep 10; [[ $mode == stuck ]] || echo "${2} $ntp $can $sync $mode" > "$STATE" ;;
+  "set-timezone -- "*) [[ $mode == deny ]] && exit 1; [[ $mode == slow ]] && sleep 10; [[ $mode == stuck ]] || echo "${3} $ntp $can $sync $mode" > "$STATE" ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
 EOT
@@ -69,7 +69,9 @@ eq "$(ZONES=$tmp/zones2 run find 0 aaaaaaaaaaaaaaaaa)" '{"error":"usage: find OF
 
 # set ntp
 set_state Europe/Athens no yes no ok
+: > "$calls"
 eq "$(run ntp on | strip_time)" '{"available":true,"ntp":true,"canNtp":true,"synced":false,"timezone":"Europe/Athens"}'
+eq "$(grep -c -- '--no-pager show ' "$calls")" 2   # one before the change, one after
 eq "$(run ntp off | strip_time)" '{"available":true,"ntp":false,"canNtp":true,"synced":false,"timezone":"Europe/Athens"}'
 # refused by polkit / read-back mismatch / no service
 set_state Europe/Athens no yes no deny
@@ -84,8 +86,11 @@ eq "$(run ntp maybe)" '{"error":"usage: ntp on|off"}'
 ath=$(printf '%s' Europe/Athens | cksum | cut -d' ' -f1); ber=$(printf '%s' Europe/Berlin | cksum | cut -d' ' -f1)
 (( ${#ath} <= 10 )) || { echo "FAIL: crc size" >&2; exit 1; }
 set_state UTC yes yes yes ok
+: > "$calls"
 eq "$(run timezone 2 "$ath" | strip_time)" '{"available":true,"ntp":true,"canNtp":true,"synced":true,"timezone":"Europe/Athens"}'
-grep -qx -- '--no-pager set-timezone Europe/Athens' "$calls" || { echo "FAIL: set-timezone call" >&2; exit 1; }
+grep -qx -- '--no-pager set-timezone -- Europe/Athens' "$calls" || { echo "FAIL: set-timezone call" >&2; exit 1; }
+# the answer is the state that was checked after the change, not another read
+eq "$(grep -c -- '--no-pager show ' "$calls")" 1
 # timedatectl waits for the password at least as long as the script does (by itself it gives up after 25 s)
 grep -qx 'wait 100' "$calls" || { echo "FAIL: timedatectl gives up before the prompt" >&2; exit 1; }
 : > "$calls"

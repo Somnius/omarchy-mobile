@@ -21,7 +21,7 @@
 # set-ntp and set-timezone ask polkit (org.freedesktop.timedate1.*): the active local user gets the shell's
 # administrator prompt (auth_admin_keep in systemd's policy); this script adds no rule. Every timedatectl call runs
 # under `timeout`: 10 s for reads, 90 s for the two set calls (the owner types a password), plus 2 or 5 s to be killed if it
-# ignores TERM. Three reads and a change are 131 s at the very most; the runner allows 140 s. timedatectl by itself gives
+# ignores TERM. Two reads and a change are 119 s at the very most; the runner allows 140 s. timedatectl by itself gives
 # up on a set-timezone after 25 s with the prompt still open, hence SYSTEMD_BUS_TIMEOUT.
 # Output only ever contains letters, digits and the punctuation of zone names and dates.
 set -euo pipefail
@@ -58,14 +58,14 @@ read_state() {
   [[ -n $state_tz ]] || return 1
 }
 yn() { [[ $1 == yes ]] && printf true || printf false; }
-get() {
-  read_state || { printf '{"available":false}\n'; return; }
+print_state() {   # what the last read_state found
   local now off
   printf -v now '%(%Y-%m-%d %H:%M)T' -1
   printf -v off '%(%z)T' -1
   printf '{"available":true,"ntp":%s,"canNtp":%s,"synced":%s,"timezone":"%s","time":"%s","offset":"%s"}\n' \
     "$(yn "$state_ntp")" "$(yn "$state_can")" "$(yn "$state_sync")" "$state_tz" "$now" "$off"
 }
+get() { if read_state; then print_state; else printf '{"available":false}\n'; fi; }
 normed=''
 norm() { normed=${1,,}; normed=${normed//[^a-z0-9]/}; }   # sets $normed (no subshell per zone)
 crc() { local out; out=$(printf '%s' "$1" | cksum); printf '%s' "${out%% *}"; }
@@ -102,7 +102,7 @@ ntp)
   tdc_set set-ntp "$want" || fail "could not change automatic time"
   read_state || fail "cannot read the time settings"
   [[ $state_ntp == "$wantyn" ]] || fail "automatic time did not change"
-  get ;;
+  print_state ;;
 timezone)
   [[ $# -eq 3 && $2 =~ ^[0-9]{1,5}$ && $3 =~ ^[0-9]{1,10}$ ]] || fail "usage: timezone INDEX CRC"
   idx=$((10#$2)); sum=$((10#$3))
@@ -110,9 +110,9 @@ timezone)
   ((idx < ${#zones[@]})) || fail "the time zone list changed, open it again"
   zone=${zones[idx]}
   (($(crc "$zone") == sum)) || fail "the time zone list changed, open it again"
-  tdc_set set-timezone "$zone" || fail "could not change the time zone"
+  tdc_set set-timezone -- "$zone" || fail "could not change the time zone"
   read_state || fail "cannot read the time settings"
   [[ $state_tz == "$zone" ]] || fail "the time zone did not change"
-  get ;;
+  print_state ;;
 *) fail "usage: get|list|find|ntp|timezone" ;;
 esac
