@@ -44,6 +44,7 @@ import time
 import cp
 import paths
 from data_call import RESPONSE
+from sdnotify import notify
 
 RESOLVER = Path('/etc/resolv.conf')
 INTERFACE = paths.RUN / 'data-interface'
@@ -315,6 +316,16 @@ def others_lead_out():
         return False
 
 
+def set_status(text):
+    """The unit's StatusText: "connecting" until a device carries the bearer,
+    then "connected". The quick settings tile reads it, as the service keeps
+    running while it waits. Nothing here depends on it, so a failure passes."""
+    try:
+        notify('STATUS=' + text)
+    except OSError:
+        pass
+
+
 def find_carrier(address, cid, stopped, ended, withheld=lambda: False):
     """find_device, tried again after a growing wait while no device answers
     (a used-up allowance, no signal at start-up, a network that drops these
@@ -499,6 +510,7 @@ def main():
     if switched_off():
         print('Mobile data is switched off; nothing to set up', flush=True)
         return
+    set_status('connecting')
     wait_for_bearer(60)
     data = RESPONSE.read_bytes()
     address, dns = configuration(data)
@@ -518,6 +530,7 @@ def main():
                            ended=lambda: not (cp.online() and RESPONSE.exists()),
                            withheld=route_withheld)
         addressed = True
+        set_status('connected')
         resolver = resolver_for(dns, dev)
         print('Cellular fallback ready; Wi-Fi remains preferred', flush=True)
         last = None
